@@ -48,7 +48,7 @@ namespace JANOARG.Chartmaker.UI
                 StackTraceLabel.gameObject.SetActive(true);
                 StackTraceLabel.text = target.StackTrace;
             
-                MessageLabel.enableWordWrapping = true;
+                MessageLabel.textWrappingMode = TextWrappingModes.Normal;
             }
             else 
             {
@@ -56,7 +56,7 @@ namespace JANOARG.Chartmaker.UI
            
                 StackTraceLabel.gameObject.SetActive(false);
             
-                MessageLabel.enableWordWrapping = false;
+                MessageLabel.textWrappingMode = TextWrappingModes.NoWrap;
             }
         
             Sizer.enabled = true;
