@@ -1717,6 +1717,37 @@ namespace JANOARG.Chartmaker.UI.Modal.ModalTypes
                 // (OpenGL ES — Android builds).
                 bool useAsyncReadback = SystemInfo.supportsAsyncGPUReadback;
 
+                {
+                    // One-shot diagnostics for the async readback path. The readback
+                    // works in the editor but has failed in every player so far, and
+                    // guessing at the cause has not narrowed it down -- these two
+                    // probes bracket it instead: a minimal 4x4 target and one that
+                    // matches the real render targets exactly. If even the tiny one
+                    // errors, the player rejects readbacks wholesale; if only the
+                    // big one does, it is something about the target's setup.
+                    void ReadbackProbe(string label, int w, int h, int depth)
+                    {
+                        RenderTexture probe = new(w, h, depth, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                        probe.Create();
+                        RenderTexture.active = probe;
+                        GL.Clear(false, true, new Color(0.25f, 0.5f, 0.75f));
+                        AsyncGPUReadbackRequest req = AsyncGPUReadback.Request(probe, 0);
+                        req.WaitForCompletion();
+                        UnityEngine.Debug.Log($"[AsyncReadbackProbe] {label}: hasError={req.hasError} size={req.width}x{req.height} layers={req.layerCount} device={SystemInfo.graphicsDeviceType} supported={SystemInfo.supportsAsyncGPUReadback}");
+                        RenderTexture.active = null;
+                        probe.Release();
+                        Destroy(probe);
+                    }
+
+                    if (useAsyncReadback)
+                    {
+                        ReadbackProbe("4x4 no depth", 4, 4, 0);
+                        ReadbackProbe("4x4 depth 24", 4, 4, 24);
+                        ReadbackProbe("full-size no depth", resolution.x, resolution.y, 0);
+                        ReadbackProbe("full-size with depth", resolution.x, resolution.y, 24);
+                    }
+                }
+
                 // Shared helpers used by both paths.
                 void UpdateProgress()
                 {
