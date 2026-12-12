@@ -472,6 +472,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                                         var laneMaterialField = SpawnForm<FormEntryDropdown, object>("Material", () => laneStyle.LaneMaterial, x => Chartmaker.main.SetItem(laneStyle, "LaneMaterial", x));
                                         laneMaterialField.ValidValues.Add("Default", "Default");
                                         laneMaterialField.ValidValues.Add("Solid", "Solid");
+                                        laneMaterialField.ValidValues.Add("Shaded", "Shaded");
                                         SpawnForm<FormEntryColor, Color>("Color", () => laneStyle.LaneColor, x => Chartmaker.main.SetItem(laneStyle, "LaneColor", x));
 
                                         SpawnForm<FormEntryHeader>("Judge");
