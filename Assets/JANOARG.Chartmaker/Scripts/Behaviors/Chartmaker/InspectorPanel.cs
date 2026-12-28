@@ -701,6 +701,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                                                     SpawnForm<FormEntryHeader>("Transform");
                                                     SpawnForm<FormEntryVector3, Vector3>("Position", () => group.Position, x => Chartmaker.main.SetItem(group, "Position", x));
                                                     SpawnForm<FormEntryVector3, Vector3>("Rotation", () => group.Rotation, x => Chartmaker.main.SetItem(group, "Rotation", x));
+                                                    SpawnForm<FormEntryInt, int>("Z-Order", () => group.ZOrder, x => Chartmaker.main.SetItem(group, "ZOrder", x));
                                                     break;
 
                                                 case CameraController camera when camera != Chartmaker.main.CurrentChart?.Camera:
@@ -726,6 +727,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                                                     SpawnForm<FormEntryHeader>("Transform");
                                                     SpawnForm<FormEntryVector3, Vector3>("Position", () => lane.Position, x => Chartmaker.main.SetItem(lane, "Position", x));
                                                     SpawnForm<FormEntryVector3, Vector3>("Rotation", () => lane.Rotation, x => Chartmaker.main.SetItem(lane, "Rotation", x));
+                                                    SpawnForm<FormEntryInt, int>("Z-Order", () => lane.ZOrder, x => Chartmaker.main.SetItem(lane, "ZOrder", x));
                                                     SpawnForm<FormEntryHeader>("Appearance");
                                                     MakeLaneStyleEntry(lane);
 

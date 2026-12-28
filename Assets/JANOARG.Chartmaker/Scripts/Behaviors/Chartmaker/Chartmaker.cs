@@ -781,6 +781,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
         public void OnHistoryDo()
         {
+            ResortByZOrder();
             InspectorPanel.main.UpdateForm();
             TimelinePanel.main.UpdateItems();
             TimelinePanel.main.SetDensityGraphDirty();
@@ -891,6 +892,11 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
             if (field == "Offset")
                 SortList(GetListTarget(target));
+            if (field == "ZOrder")
+            {
+                ResortByZOrder();
+                HierarchyPanel.main.UpdateHierarchy();
+            }
             if (target is Timestamp)
                 ((Storyboardable)InspectorPanel.main.CurrentObject).Storyboard.InvalidateCache();
         
@@ -917,6 +923,19 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             null        => throw new ArgumentException("Object can't be null"),
             _           => throw new ArgumentException("No list target found for " + obj.GetType()),
         };
+
+        public void ResortByZOrder()
+        {
+            if (CurrentChart == null) return;
+
+            List<LaneGroup> groups = CurrentChart.Groups.OrderBy(x => x.ZOrder).ToList();
+            CurrentChart.Groups.Clear();
+            CurrentChart.Groups.AddRange(groups);
+
+            List<Lane> lanes = CurrentChart.Lanes.OrderBy(x => x.ZOrder).ToList();
+            CurrentChart.Lanes.Clear();
+            CurrentChart.Lanes.AddRange(lanes);
+        }
 
         public static void SortList(IList list)
         {
