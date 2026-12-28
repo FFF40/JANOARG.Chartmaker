@@ -782,6 +782,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
         public void OnHistoryDo()
         {
             ResortByZOrder();
+            SyncStyleIndices();
             InspectorPanel.main.UpdateForm();
             TimelinePanel.main.UpdateItems();
             TimelinePanel.main.SetDensityGraphDirty();
@@ -897,6 +898,8 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 ResortByZOrder();
                 HierarchyPanel.main.UpdateHierarchy();
             }
+            if (field == "StyleUuid" || field == "StyleIndex")
+                SyncStyleIndices();
             if (target is Timestamp)
                 ((Storyboardable)InspectorPanel.main.CurrentObject).Storyboard.InvalidateCache();
         
@@ -923,6 +926,27 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             null        => throw new ArgumentException("Object can't be null"),
             _           => throw new ArgumentException("No list target found for " + obj.GetType()),
         };
+
+        public void SyncStyleIndices()
+        {
+            if (CurrentChart == null) return;
+
+            foreach (Lane lane in CurrentChart.Lanes)
+            {
+                if (lane.StyleUuid == 0 && lane.StyleIndex >= 0 && lane.StyleIndex < CurrentChart.Palette.LaneStyles.Count)
+                    lane.StyleUuid = CurrentChart.Palette.LaneStyles[lane.StyleIndex].UUID;
+                lane.StyleIndex = CurrentChart.Palette.LaneStyles.FindIndex(s => s.UUID == lane.StyleUuid);
+                if (lane.StyleIndex < 0) lane.StyleUuid = 0;
+
+                foreach (HitObject hit in lane.Objects)
+                {
+                    if (hit.StyleUuid == 0 && hit.StyleIndex >= 0 && hit.StyleIndex < CurrentChart.Palette.HitStyles.Count)
+                        hit.StyleUuid = CurrentChart.Palette.HitStyles[hit.StyleIndex].UUID;
+                    hit.StyleIndex = CurrentChart.Palette.HitStyles.FindIndex(s => s.UUID == hit.StyleUuid);
+                    if (hit.StyleIndex < 0) hit.StyleUuid = 0;
+                }
+            }
+        }
 
         public void ResortByZOrder()
         {
