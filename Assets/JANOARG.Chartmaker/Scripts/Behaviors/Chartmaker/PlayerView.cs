@@ -1179,10 +1179,20 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             Dictionary<ulong, float> hitRaycastBoost = new();
             Ray ray = MainCamera.ScreenPointToRay(screenPosition);
             RaycastHit[] raycastHits = Physics.RaycastAll(ray, 1000, -1, QueryTriggerInteraction.Collide);
-            Array.Sort(raycastHits, (x, y) => x.distance.CompareTo(y.distance));
+            Array.Sort(raycastHits, (x, y) =>
+            {
+                float sx = Vector2.Distance(screenPosition, MainCamera.WorldToScreenPoint(x.point));
+                float sy = Vector2.Distance(screenPosition, MainCamera.WorldToScreenPoint(y.point));
+                int cmp = sx.CompareTo(sy);
+                return cmp != 0 ? cmp : x.distance.CompareTo(y.distance);
+            });
             for (int i = 0; i < raycastHits.Length; i++)
             {
-                float boost = 1000f - i * 10f;
+                float cursorDistance = Vector2.Distance(
+                    screenPosition,
+                    MainCamera.WorldToScreenPoint(raycastHits[i].point));
+                float proximity = Mathf.Clamp01(1f - cursorDistance / 64f);
+                float boost = 1000f + proximity * 100f - i * 10f;
                 RaycastHit raycastHit = raycastHits[i];
 
                 ChartmakerHitPlayer hitPlayer = raycastHit.collider.GetComponentInParent<ChartmakerHitPlayer>();
