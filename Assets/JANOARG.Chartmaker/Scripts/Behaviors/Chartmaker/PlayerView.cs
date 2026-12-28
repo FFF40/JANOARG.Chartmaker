@@ -156,6 +156,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
         readonly Dictionary<ulong, float> _LaneRaycastBoost = new();
         readonly Dictionary<ulong, float> _HitRaycastBoost = new();
         readonly RaycastHit[] _RaycastScratch = new RaycastHit[64];
+        int[] _LaneDrawRanks = Array.Empty<int>();
         Vector2 _LogicalPickScreenPosition;
         int     _LogicalPickCycleIndex;
         bool    _LogicalPickHitMode;
@@ -494,6 +495,26 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 sr_GroupPlayers.End();
                 sr_LanePlayers.Begin();
 
+                // Give every active lane a unique compact draw order so transparent sorting
+                // never depends on driver tie-breaking when effective ZOrders collide.
+                if (_LaneDrawRanks.Length < Manager.Lanes.Count)
+                    _LaneDrawRanks = new int[Manager.Lanes.Count];
+                List<(int ZOrder, int Index)> drawOrder = new(Manager.Lanes.Count);
+                for (int a = 0; a < Manager.Lanes.Count; a++)
+                {
+                    LaneManager laneManager = Manager.Lanes[a];
+                    if (!laneManager.IsActive) continue;
+                    Lane chartLane = Chartmaker.main.CurrentChart.Lanes[a];
+                    drawOrder.Add((Manager.GetEffectiveZOrder(chartLane), a));
+                }
+                drawOrder.Sort((x, y) =>
+                {
+                    int cmp = x.ZOrder.CompareTo(y.ZOrder);
+                    return cmp != 0 ? cmp : x.Index.CompareTo(y.Index);
+                });
+                for (int rank = 0; rank < drawOrder.Count; rank++)
+                    _LaneDrawRanks[drawOrder[rank].Index] = rank;
+
                 // Update lane players, parenting each under its group player (or Holder if ungrouped).
                 for (int a = 0; a < Manager.Lanes.Count; a++)
                 {
@@ -534,7 +555,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     if (!LanePlayers[a].gameObject.activeSelf)
                         LanePlayers[a].gameObject.SetActive(true);
 
-                    LanePlayers[a].UpdateObjects(laneManager);
+                    LanePlayers[a].UpdateObjects(laneManager, _LaneDrawRanks[a]);
                 }
 
                 while (LanePlayers.Count > Manager.Lanes.Count)

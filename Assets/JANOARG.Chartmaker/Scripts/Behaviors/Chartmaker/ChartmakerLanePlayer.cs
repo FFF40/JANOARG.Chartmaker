@@ -40,7 +40,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
         static readonly ProfilerMarker sr_LaneState  = new("LanePlayer: Lane State");
         static readonly ProfilerMarker sr_HitPlayers = new("LanePlayer: Hit Players");
 
-        public void UpdateObjects(LaneManager lane)
+        public void UpdateObjects(LaneManager lane, int drawRank)
         {
             sr_LaneState.Begin();
 
@@ -70,7 +70,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             LaneStyleManager style = PlayerView.main.Manager.PalleteManager.GetLaneStyle(
                 lane.Current.StyleUuid,
                 lane.Current.StyleIndex);
-            int drawOrder = PlayerView.main.Manager.GetEffectiveZOrder(lane.Current) * 16;
+            int drawOrder = drawRank * 16;
             if (Renderer.sortingOrder != drawOrder)
                 Renderer.sortingOrder = drawOrder;
             if (JudgeLine.sortingOrder != drawOrder + 1)
