@@ -153,6 +153,9 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
         }
 
         readonly List<LogicalPickCandidate> _LogicalPickCandidates = new();
+        readonly Dictionary<ulong, float> _LaneRaycastBoost = new();
+        readonly Dictionary<ulong, float> _HitRaycastBoost = new();
+        readonly RaycastHit[] _RaycastScratch = new RaycastHit[64];
         Vector2 _LogicalPickScreenPosition;
         int     _LogicalPickCycleIndex;
         bool    _LogicalPickHitMode;
@@ -1093,6 +1096,14 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     Mesh mesh = laneManager.CurrentMesh;
                     if (mesh == null || mesh.vertexCount < 3 || a >= LanePlayers.Count) continue;
 
+                    // Cheap reject: lane screen bounds must contain the cursor.
+                    Vector3 boundCenter = MainCamera.WorldToScreenPoint(laneManager.FinalPosition);
+                    if (boundCenter.z <= 0) continue;
+
+                    Vector3 judgeStart = MainCamera.WorldToScreenPoint(laneManager.StartPos);
+                    Vector3 judgeEnd = MainCamera.WorldToScreenPoint(laneManager.EndPos);
+                    if (!IsGizmoOnScreen(judgeStart, judgeEnd)) continue;
+
                     Vector3[] vertices = mesh.vertices;
                     int[] triangles = mesh.triangles;
                     Matrix4x4 matrix = LanePlayers[a].Filter.transform.localToWorldMatrix;
@@ -1118,11 +1129,8 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
                     if (hit)
                     {
-                        bool visible = a < LanePlayers.Count && LanePlayers[a].Renderer.enabled;
+                        bool visible = LanePlayers[a].Renderer.enabled;
                         float distance = Vector3.Distance(MainCamera.transform.position, hitCenter);
-                        Vector3 judgeStart = MainCamera.WorldToScreenPoint(laneManager.StartPos);
-                        Vector3 judgeEnd = MainCamera.WorldToScreenPoint(laneManager.EndPos);
-                        if (!IsGizmoOnScreen(judgeStart, judgeEnd)) continue;
                         float judgeDistance = DistanceToSegment(screenPosition, judgeStart, judgeEnd);
                         _LogicalPickCandidates.Add(new LogicalPickCandidate
                         {
@@ -1135,6 +1143,12 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 }
                 else
                 {
+                    Vector3 judgeStart = MainCamera.WorldToScreenPoint(laneManager.StartPos);
+                    Vector3 judgeEnd = MainCamera.WorldToScreenPoint(laneManager.EndPos);
+                    float judgeDistance = judgeStart.z > 0 && judgeEnd.z > 0
+                        ? DistanceToSegment(screenPosition, judgeStart, judgeEnd)
+                        : float.PositiveInfinity;
+
                     for (int h = 0; h < laneManager.Objects.Count && h < lane.Objects.Count; h++)
                     {
                         HitObjectManager hitManager = laneManager.Objects[h];
@@ -1154,11 +1168,6 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                         bool visible = laneManager.IsActive && Manager.PalleteManager.GetHitStyle(
                             lane.Objects[h].StyleUuid, lane.Objects[h].StyleIndex) != null;
                         float distance = Vector3.Distance(MainCamera.transform.position, hitCenterWorld);
-                        Vector3 judgeStart = MainCamera.WorldToScreenPoint(laneManager.StartPos);
-                        Vector3 judgeEnd = MainCamera.WorldToScreenPoint(laneManager.EndPos);
-                        float judgeDistance = judgeStart.z > 0 && judgeEnd.z > 0
-                            ? DistanceToSegment(screenPosition, judgeStart, judgeEnd)
-                            : float.PositiveInfinity;
                         _LogicalPickCandidates.Add(new LogicalPickCandidate
                         {
                             Lane = lane,
@@ -1175,49 +1184,51 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 return false;
 
             // Give collider-visible candidates priority, strongest for the nearest raycast hit.
-            Dictionary<ulong, float> laneRaycastBoost = new();
-            Dictionary<ulong, float> hitRaycastBoost = new();
+            _LaneRaycastBoost.Clear();
+            _HitRaycastBoost.Clear();
             Ray ray = MainCamera.ScreenPointToRay(screenPosition);
-            RaycastHit[] raycastHits = Physics.RaycastAll(ray, 1000, -1, QueryTriggerInteraction.Collide);
-            Array.Sort(raycastHits, (x, y) =>
+            int hitCount = Physics.RaycastNonAlloc(ray, _RaycastScratch, 1000, -1, QueryTriggerInteraction.Collide);
+
+            Array.Sort(_RaycastScratch, 0, hitCount, Comparer<RaycastHit>.Create((x, y) =>
             {
                 float sx = Vector2.Distance(screenPosition, MainCamera.WorldToScreenPoint(x.point));
                 float sy = Vector2.Distance(screenPosition, MainCamera.WorldToScreenPoint(y.point));
                 int cmp = sx.CompareTo(sy);
                 return cmp != 0 ? cmp : x.distance.CompareTo(y.distance);
-            });
-            for (int i = 0; i < raycastHits.Length; i++)
+            }));
+
+            for (int i = 0; i < hitCount; i++)
             {
                 float cursorDistance = Vector2.Distance(
                     screenPosition,
-                    MainCamera.WorldToScreenPoint(raycastHits[i].point));
+                    MainCamera.WorldToScreenPoint(_RaycastScratch[i].point));
                 float proximity = Mathf.Clamp01(1f - cursorDistance / 64f);
                 float boost = 1000f + proximity * 100f - i * 10f;
-                RaycastHit raycastHit = raycastHits[i];
+                RaycastHit raycastHit = _RaycastScratch[i];
 
                 ChartmakerHitPlayer hitPlayer = raycastHit.collider.GetComponentInParent<ChartmakerHitPlayer>();
                 if (hitPlayer?.CurrentHit?.Original != null)
                 {
                     ulong uuid = hitPlayer.CurrentHit.Original.UUID;
-                    if (!hitRaycastBoost.TryGetValue(uuid, out float old) || old < boost)
-                        hitRaycastBoost[uuid] = boost;
+                    if (!_HitRaycastBoost.TryGetValue(uuid, out float old) || old < boost)
+                        _HitRaycastBoost[uuid] = boost;
                 }
 
                 ChartmakerLanePlayer lanePlayer = raycastHit.collider.GetComponentInParent<ChartmakerLanePlayer>();
                 if (lanePlayer?.CurrentLane?.Original != null)
                 {
                     ulong uuid = lanePlayer.CurrentLane.Original.UUID;
-                    if (!laneRaycastBoost.TryGetValue(uuid, out float old) || old < boost)
-                        laneRaycastBoost[uuid] = boost;
+                    if (!_LaneRaycastBoost.TryGetValue(uuid, out float old) || old < boost)
+                        _LaneRaycastBoost[uuid] = boost;
                 }
             }
 
             for (int i = 0; i < _LogicalPickCandidates.Count; i++)
             {
                 LogicalPickCandidate candidate = _LogicalPickCandidates[i];
-                if (candidate.Hit != null && hitRaycastBoost.TryGetValue(candidate.Hit.UUID, out float hitBoost))
+                if (candidate.Hit != null && _HitRaycastBoost.TryGetValue(candidate.Hit.UUID, out float hitBoost))
                     candidate.Score += hitBoost;
-                if (laneRaycastBoost.TryGetValue(candidate.Lane.UUID, out float laneBoost))
+                if (_LaneRaycastBoost.TryGetValue(candidate.Lane.UUID, out float laneBoost))
                     candidate.Score += laneBoost;
                 _LogicalPickCandidates[i] = candidate;
             }
