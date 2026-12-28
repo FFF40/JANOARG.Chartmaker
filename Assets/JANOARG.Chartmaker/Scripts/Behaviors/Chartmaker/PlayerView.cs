@@ -1162,6 +1162,33 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             if (_LogicalPickCandidates.Count == 0)
                 return false;
 
+            // Give collider-visible candidates priority over purely logical overlaps.
+            HashSet<ulong> laneRaycastUuids = new();
+            HashSet<ulong> hitRaycastUuids = new();
+            Ray ray = MainCamera.ScreenPointToRay(screenPosition);
+            RaycastHit[] raycastHits = Physics.RaycastAll(ray, 1000, -1, QueryTriggerInteraction.Collide);
+            foreach (RaycastHit raycastHit in raycastHits)
+            {
+                ChartmakerHitPlayer hitPlayer = raycastHit.collider.GetComponentInParent<ChartmakerHitPlayer>();
+                if (hitPlayer?.CurrentHit?.Original != null)
+                    hitRaycastUuids.Add(hitPlayer.CurrentHit.Original.UUID);
+
+                ChartmakerLanePlayer lanePlayer = raycastHit.collider.GetComponentInParent<ChartmakerLanePlayer>();
+                if (lanePlayer?.CurrentLane?.Original != null)
+                    laneRaycastUuids.Add(lanePlayer.CurrentLane.Original.UUID);
+            }
+
+            for (int i = 0; i < _LogicalPickCandidates.Count; i++)
+            {
+                LogicalPickCandidate candidate = _LogicalPickCandidates[i];
+                bool raycastMatch = candidate.Hit != null
+                    ? hitRaycastUuids.Contains(candidate.Hit.UUID)
+                    : laneRaycastUuids.Contains(candidate.Lane.UUID);
+                if (raycastMatch)
+                    candidate.Score += 100f;
+                _LogicalPickCandidates[i] = candidate;
+            }
+
             _LogicalPickCandidates.Sort((x, y) =>
             {
                 int score = y.Score.CompareTo(x.Score);
