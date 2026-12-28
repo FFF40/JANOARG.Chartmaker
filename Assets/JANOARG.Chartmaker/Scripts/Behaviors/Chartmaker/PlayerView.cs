@@ -1008,6 +1008,18 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
         #region Pointer Events
         
+        static bool IsOnScreen(Vector3 point)
+        {
+            return point.z > 0 &&
+                   point.x >= 0 && point.x <= Screen.width &&
+                   point.y >= 0 && point.y <= Screen.height;
+        }
+
+        static bool IsGizmoOnScreen(Vector3 a, Vector3 b)
+        {
+            return IsOnScreen(a) || IsOnScreen(b) || IsOnScreen((a + b) * 0.5f);
+        }
+
         static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)
         {
             Vector2 ab = b - a;
@@ -1110,9 +1122,8 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                         float distance = Vector3.Distance(MainCamera.transform.position, hitCenter);
                         Vector3 judgeStart = MainCamera.WorldToScreenPoint(laneManager.StartPos);
                         Vector3 judgeEnd = MainCamera.WorldToScreenPoint(laneManager.EndPos);
-                        float judgeDistance = judgeStart.z > 0 && judgeEnd.z > 0
-                            ? DistanceToSegment(screenPosition, judgeStart, judgeEnd)
-                            : float.PositiveInfinity;
+                        if (!IsGizmoOnScreen(judgeStart, judgeEnd)) continue;
+                        float judgeDistance = DistanceToSegment(screenPosition, judgeStart, judgeEnd);
                         _LogicalPickCandidates.Add(new LogicalPickCandidate
                         {
                             Lane = lane,
@@ -1138,6 +1149,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                         if (screenStart.z <= 0 || screenEnd.z <= 0) continue;
                         if (DistanceToSegment(screenPosition, screenStart, screenEnd) > 16f) continue;
 
+                        if (!IsGizmoOnScreen(screenStart, screenEnd)) continue;
                         Vector3 hitCenterWorld = (worldStart + worldEnd) * 0.5f;
                         bool visible = laneManager.IsActive && Manager.PalleteManager.GetHitStyle(
                             lane.Objects[h].StyleUuid, lane.Objects[h].StyleIndex) != null;
