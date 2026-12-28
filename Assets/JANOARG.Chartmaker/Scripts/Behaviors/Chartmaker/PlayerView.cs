@@ -1162,30 +1162,41 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             if (_LogicalPickCandidates.Count == 0)
                 return false;
 
-            // Give collider-visible candidates priority over purely logical overlaps.
-            HashSet<ulong> laneRaycastUuids = new();
-            HashSet<ulong> hitRaycastUuids = new();
+            // Give collider-visible candidates priority, strongest for the nearest raycast hit.
+            Dictionary<ulong, float> laneRaycastBoost = new();
+            Dictionary<ulong, float> hitRaycastBoost = new();
             Ray ray = MainCamera.ScreenPointToRay(screenPosition);
             RaycastHit[] raycastHits = Physics.RaycastAll(ray, 1000, -1, QueryTriggerInteraction.Collide);
-            foreach (RaycastHit raycastHit in raycastHits)
+            Array.Sort(raycastHits, (x, y) => x.distance.CompareTo(y.distance));
+            for (int i = 0; i < raycastHits.Length; i++)
             {
+                float boost = 1000f - i * 10f;
+                RaycastHit raycastHit = raycastHits[i];
+
                 ChartmakerHitPlayer hitPlayer = raycastHit.collider.GetComponentInParent<ChartmakerHitPlayer>();
                 if (hitPlayer?.CurrentHit?.Original != null)
-                    hitRaycastUuids.Add(hitPlayer.CurrentHit.Original.UUID);
+                {
+                    ulong uuid = hitPlayer.CurrentHit.Original.UUID;
+                    if (!hitRaycastBoost.TryGetValue(uuid, out float old) || old < boost)
+                        hitRaycastBoost[uuid] = boost;
+                }
 
                 ChartmakerLanePlayer lanePlayer = raycastHit.collider.GetComponentInParent<ChartmakerLanePlayer>();
                 if (lanePlayer?.CurrentLane?.Original != null)
-                    laneRaycastUuids.Add(lanePlayer.CurrentLane.Original.UUID);
+                {
+                    ulong uuid = lanePlayer.CurrentLane.Original.UUID;
+                    if (!laneRaycastBoost.TryGetValue(uuid, out float old) || old < boost)
+                        laneRaycastBoost[uuid] = boost;
+                }
             }
 
             for (int i = 0; i < _LogicalPickCandidates.Count; i++)
             {
                 LogicalPickCandidate candidate = _LogicalPickCandidates[i];
-                bool raycastMatch = candidate.Hit != null
-                    ? hitRaycastUuids.Contains(candidate.Hit.UUID)
-                    : laneRaycastUuids.Contains(candidate.Lane.UUID);
-                if (raycastMatch)
-                    candidate.Score += 100f;
+                if (candidate.Hit != null && hitRaycastBoost.TryGetValue(candidate.Hit.UUID, out float hitBoost))
+                    candidate.Score += hitBoost;
+                if (laneRaycastBoost.TryGetValue(candidate.Lane.UUID, out float laneBoost))
+                    candidate.Score += laneBoost;
                 _LogicalPickCandidates[i] = candidate;
             }
 
