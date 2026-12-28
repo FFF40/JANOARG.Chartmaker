@@ -859,7 +859,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     {
                         string newName = InspectorPanel.main.GetNewGroupName(group.Name, group);
                         if (newName != group.Name)
-                            renames.Add(new ChartmakerGroupRenameAction { From = group.Name, To = newName });
+                            renames.Add(new ChartmakerGroupRenameAction { Target = group, TargetUuid = group.UUID, From = group.Name, To = newName });
                         break;
                     }
                     case LaneStyle laneStyle:

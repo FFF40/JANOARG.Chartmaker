@@ -418,7 +418,11 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 
                 case LaneGroup group:
                 {
-                    Lane[] lanes = Chartmaker.main.CurrentChart.Lanes.FindAll(qLane => qLane.Group == group.Name).ToArray();
+                    ulong groupUuid = group.UUID;
+                    Lane[] lanes = Chartmaker.main.CurrentChart.Lanes.FindAll(qLane =>
+                        groupUuid != 0
+                            ? qLane.GroupUuid == groupUuid || (qLane.GroupUuid == 0 && qLane.Group == group.Name)
+                            : qLane.Group == group.Name).ToArray();
                     float lowestSec = float.MaxValue;
                     Lane candidateLane = null;
                 
