@@ -149,6 +149,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             public HitObject Hit;
             public int       ZOrder;
             public int       Order;
+            public float     Score;
         }
 
         readonly List<LogicalPickCandidate> _LogicalPickCandidates = new();
@@ -1016,6 +1017,15 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             return Vector2.Distance(point, a + ab * t);
         }
 
+        static float ComputePickScore(int zOrder, bool visible, bool hasHitObjects, float cameraDistance)
+        {
+            float proximity = Mathf.Clamp01(1f - cameraDistance / 250f);
+            return zOrder
+                   + (visible ? 0.30f : 0f)
+                   + (hasHitObjects ? 0.20f : 0f)
+                   + proximity * 0.25f;
+        }
+
         static bool PointInTriangle(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
         {
             float d1 = (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y);
@@ -1072,6 +1082,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     Matrix4x4 matrix = LanePlayers[a].Filter.transform.localToWorldMatrix;
 
                     bool hit = false;
+                    Vector3 hitCenter = laneManager.FinalPosition;
                     for (int t = 0; t < triangles.Length; t += 3)
                     {
                         Vector3 w0 = matrix.MultiplyPoint3x4(vertices[triangles[t]]);
@@ -1084,15 +1095,23 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                         if (PointInTriangle(screenPosition, s0, s1, s2))
                         {
                             hit = true;
+                            hitCenter = (w0 + w1 + w2) / 3f;
                             break;
                         }
                     }
 
                     if (hit)
+                    {
+                        bool visible = Manager.PalleteManager.GetLaneStyle(lane.StyleUuid, lane.StyleIndex) != null;
+                        float distance = Vector3.Distance(MainCamera.transform.position, hitCenter);
                         _LogicalPickCandidates.Add(new LogicalPickCandidate
                         {
-                            Lane = lane, ZOrder = zOrder, Order = a
+                            Lane = lane,
+                            ZOrder = zOrder,
+                            Order = a,
+                            Score = ComputePickScore(zOrder, visible, lane.Objects.Count > 0, distance)
                         });
+                    }
                 }
                 else
                 {
@@ -1110,9 +1129,17 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                         if (screenStart.z <= 0 || screenEnd.z <= 0) continue;
                         if (DistanceToSegment(screenPosition, screenStart, screenEnd) > 16f) continue;
 
+                        Vector3 hitCenterWorld = (worldStart + worldEnd) * 0.5f;
+                        bool visible = Manager.PalleteManager.GetHitStyle(
+                            lane.Objects[h].StyleUuid, lane.Objects[h].StyleIndex) != null;
+                        float distance = Vector3.Distance(MainCamera.transform.position, hitCenterWorld);
                         _LogicalPickCandidates.Add(new LogicalPickCandidate
                         {
-                            Lane = lane, Hit = lane.Objects[h], ZOrder = zOrder, Order = a * 10000 + h
+                            Lane = lane,
+                            Hit = lane.Objects[h],
+                            ZOrder = zOrder,
+                            Order = a * 10000 + h,
+                            Score = ComputePickScore(zOrder, visible, true, distance)
                         });
                     }
                 }
@@ -1123,8 +1150,8 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
             _LogicalPickCandidates.Sort((x, y) =>
             {
-                int z = y.ZOrder.CompareTo(x.ZOrder);
-                return z != 0 ? z : y.Order.CompareTo(x.Order);
+                int score = y.Score.CompareTo(x.Score);
+                return score != 0 ? score : y.Order.CompareTo(x.Order);
             });
 
             ApplyLogicalPick(_LogicalPickCandidates[0]);
