@@ -1021,10 +1021,10 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
         {
             float proximity = Mathf.Clamp01(1f - cameraDistance / 250f);
             return zOrder
-                   + (visible ? 0.30f : 0f)
+                   + (visible ? 0.30f : -0.50f)
                    + (hasHitObjects ? 0.20f : 0f)
                    + proximity * 0.25f
-                   + (onJudgeLine ? 0.60f : 0f);
+                   + (visible && onJudgeLine ? 0.60f : 0f);
         }
 
         static bool PointInTriangle(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
@@ -1103,7 +1103,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
                     if (hit)
                     {
-                        bool visible = Manager.PalleteManager.GetLaneStyle(lane.StyleUuid, lane.StyleIndex) != null;
+                        bool visible = a < LanePlayers.Count && LanePlayers[a].Renderer.enabled;
                         float distance = Vector3.Distance(MainCamera.transform.position, hitCenter);
                         Vector3 judgeStart = MainCamera.WorldToScreenPoint(laneManager.StartPos);
                         Vector3 judgeEnd = MainCamera.WorldToScreenPoint(laneManager.EndPos);
@@ -1135,7 +1135,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                         if (DistanceToSegment(screenPosition, screenStart, screenEnd) > 16f) continue;
 
                         Vector3 hitCenterWorld = (worldStart + worldEnd) * 0.5f;
-                        bool visible = Manager.PalleteManager.GetHitStyle(
+                        bool visible = laneManager.IsActive && Manager.PalleteManager.GetHitStyle(
                             lane.Objects[h].StyleUuid, lane.Objects[h].StyleIndex) != null;
                         float distance = Vector3.Distance(MainCamera.transform.position, hitCenterWorld);
                         Vector3 judgeStart = MainCamera.WorldToScreenPoint(laneManager.StartPos);
