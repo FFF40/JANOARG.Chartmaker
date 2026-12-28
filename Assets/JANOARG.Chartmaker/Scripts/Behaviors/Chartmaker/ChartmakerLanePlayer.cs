@@ -67,14 +67,14 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 Holder.localPosition = Vector3.back * _LastDistance;
             }
         
-            List<LaneStyleManager> styles = PlayerView.main.Manager.PalleteManager.LaneStyles;
-        
-            int index = lane.Current.StyleIndex;
+            LaneStyleManager style = PlayerView.main.Manager.PalleteManager.GetLaneStyle(
+                lane.Current.StyleUuid,
+                lane.Current.StyleIndex);
         
             // Kept in a local rather than round-tripped through Collider.enabled: that setter
             // goes through PhysX, and this value is read three times below purely as state.
             bool inRange = lane.Steps.Count >= 2 && PlayerView.main.CurrentTime < lane.Steps[^1].Offset;
-            bool visible = inRange && index >= 0 && index < styles.Count;
+            bool visible = inRange && style != null;
 
             if (Collider.enabled != inRange)
                 Collider.enabled = inRange;
@@ -82,7 +82,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             if (Renderer.enabled != visible)
                 Renderer.enabled = visible;
 
-            Material laneMaterial = visible ? styles[index].LaneMaterial : null;
+            Material laneMaterial = visible ? style.LaneMaterial : null;
 
             if (Renderer.sharedMaterial != laneMaterial)
                 Renderer.sharedMaterial = laneMaterial;
@@ -106,7 +106,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
             if (judgeVisible)
             {
-                Material judgeMaterial = styles[index].JudgeMaterial;
+                Material judgeMaterial = style.JudgeMaterial;
 
                 if (JudgeLine.sharedMaterial != judgeMaterial)
                     JudgeLine.sharedMaterial = JudgeEnds[0].sharedMaterial =

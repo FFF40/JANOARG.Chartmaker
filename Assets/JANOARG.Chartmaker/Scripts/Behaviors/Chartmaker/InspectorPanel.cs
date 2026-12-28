@@ -876,8 +876,14 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
         {
             var list = Chartmaker.main.CurrentChart.Palette.LaneStyles;
             var dropdown = SpawnForm<FormEntryObject, object>("Style", 
-                () => lane.StyleIndex < 0 || lane.StyleIndex >= list.Count ? null : list[lane.StyleIndex], 
-                (x) => Chartmaker.main.SetItem(lane, "StyleIndex", list.IndexOf((LaneStyle)x))
+                () => list.Find(s => lane.StyleUuid != 0 && s.UUID == lane.StyleUuid)
+                    ?? (lane.StyleIndex >= 0 && lane.StyleIndex < list.Count ? list[lane.StyleIndex] : null), 
+                (x) =>
+                {
+                    LaneStyle style = (LaneStyle)x;
+                    Chartmaker.main.SetItem(lane, "StyleIndex", list.IndexOf(style));
+                    Chartmaker.main.SetItem(lane, "StyleUuid", style.UUID);
+                }
             );
             dropdown.CurrentIndex = lane.StyleIndex;
             dropdown.SetType(ObjectPickerType.LaneStyle);
@@ -887,8 +893,14 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
         {
             var list = Chartmaker.main.CurrentChart.Palette.HitStyles;
             var dropdown = SpawnForm<FormEntryObject, object>("Style", 
-                () => hit.StyleIndex < 0 || hit.StyleIndex >= list.Count ? null : list[hit.StyleIndex], 
-                (x) => Chartmaker.main.SetItem(hit, "StyleIndex", list.IndexOf((HitStyle)x))
+                () => list.Find(s => hit.StyleUuid != 0 && s.UUID == hit.StyleUuid)
+                    ?? (hit.StyleIndex >= 0 && hit.StyleIndex < list.Count ? list[hit.StyleIndex] : null), 
+                (x) =>
+                {
+                    HitStyle style = (HitStyle)x;
+                    Chartmaker.main.SetItem(hit, "StyleIndex", list.IndexOf(style));
+                    Chartmaker.main.SetItem(hit, "StyleUuid", style.UUID);
+                }
             );
             dropdown.CurrentIndex = hit.StyleIndex;
             dropdown.SetType(ObjectPickerType.HitStyle);
