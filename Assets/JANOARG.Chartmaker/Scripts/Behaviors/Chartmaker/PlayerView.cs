@@ -1024,7 +1024,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                    + (visible ? 0.30f : -0.50f)
                    + (hasHitObjects ? 0.20f : 0f)
                    + proximity * 0.25f
-                   + (visible && onJudgeLine ? 0.60f : 0f);
+                   + (visible && onJudgeLine ? 10f : 0f);
         }
 
         static bool PointInTriangle(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
