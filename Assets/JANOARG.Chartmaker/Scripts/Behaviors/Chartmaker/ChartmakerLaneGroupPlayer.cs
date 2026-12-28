@@ -13,10 +13,8 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
         public void UpdateObjects(LaneGroupManager group)
         {
-            if (CurrentGroup != null && Uuid != CurrentGroup.Uuid)
-                Uuid = CurrentGroup.Uuid;
-
             CurrentGroup = group;
+            Uuid = group.Uuid;
 
             // Apply only this group's own local transform — nesting is handled
             // by the GameObject hierarchy itself, so we must NOT use FinalPosition/FinalRotation

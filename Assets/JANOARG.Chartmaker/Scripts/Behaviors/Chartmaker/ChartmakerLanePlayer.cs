@@ -44,10 +44,8 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
         {
             sr_LaneState.Begin();
 
-            if (CurrentLane != null && Uuid != CurrentLane.Uuid)
-                Uuid = CurrentLane.Uuid;
-
             CurrentLane = lane;
+            Uuid = lane.Uuid;
         
             // Use the lane's own Position/Rotation, not FinalPosition/FinalRotation.
             // The group's transform is now applied by the parent ChartmakerLaneGroupPlayer GO.

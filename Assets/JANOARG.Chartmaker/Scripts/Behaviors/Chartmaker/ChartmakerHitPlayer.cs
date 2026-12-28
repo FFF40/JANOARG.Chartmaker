@@ -35,10 +35,8 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
         public void UpdateObjects(HitObjectManager hit) 
         {
-            if (CurrentHit != null && Uuid != CurrentHit.Uuid)
-                Uuid = CurrentHit.Uuid;
-            
             CurrentHit = hit;
+            Uuid = hit.Uuid;
             transform.localPosition = hit.Position;
             transform.localRotation = hit.Rotation;
 
