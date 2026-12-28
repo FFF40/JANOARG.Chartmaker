@@ -517,7 +517,9 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 : new ContextMenuListAction("New", () => {}, _enabled: false);
             
             InspectorPanel.main.SetObject(item.Target);
-            ContextMenuHolder.main.OpenRoot(new ContextMenuList(
+            Chart currentChart = Chartmaker.main.CurrentChart;
+            List<ContextMenuListItem> rootItems = new()
+            {
                 addHierarchyList,
                 new ContextMenuListSeparator(),
                 new ContextMenuListAction("Cut", Chartmaker.main.Cut, KeyOf("ED:Cut"), 
@@ -534,7 +536,60 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 new ContextMenuListSeparator(),
                 new ContextMenuListAction("Expand Recursively", () => {ExpandRecursively(item); UpdateHolders(); },
                     _enabled: item.Children.Count > 0)
-            ), (RectTransform)holder.transform, ContextMenuDirection.Cursor);
+            };
+
+            if (currentChart != null)
+            {
+                if (item.Target is LaneStyle laneStyle)
+                {
+                    int index = currentChart.Palette.LaneStyles.IndexOf(laneStyle);
+                    rootItems.Add(new ContextMenuListSeparator());
+                    rootItems.Add(new ContextMenuListAction("Move Up", () =>
+                    {
+                        int i = currentChart.Palette.LaneStyles.IndexOf(laneStyle);
+                        if (i > 0)
+                            Chartmaker.main.DoAction(new ChartmakerReorderListAction<LaneStyle>
+                            {
+                                Target = currentChart.Palette.LaneStyles, From = i, To = i - 1
+                            });
+                    }, _enabled: index > 0));
+                    rootItems.Add(new ContextMenuListAction("Move Down", () =>
+                    {
+                        int i = currentChart.Palette.LaneStyles.IndexOf(laneStyle);
+                        if (i >= 0 && i < currentChart.Palette.LaneStyles.Count - 1)
+                            Chartmaker.main.DoAction(new ChartmakerReorderListAction<LaneStyle>
+                            {
+                                Target = currentChart.Palette.LaneStyles, From = i, To = i + 1
+                            });
+                    }, _enabled: index >= 0 && index < currentChart.Palette.LaneStyles.Count - 1));
+                }
+                else if (item.Target is HitStyle hitStyle)
+                {
+                    int index = currentChart.Palette.HitStyles.IndexOf(hitStyle);
+                    rootItems.Add(new ContextMenuListSeparator());
+                    rootItems.Add(new ContextMenuListAction("Move Up", () =>
+                    {
+                        int i = currentChart.Palette.HitStyles.IndexOf(hitStyle);
+                        if (i > 0)
+                            Chartmaker.main.DoAction(new ChartmakerReorderListAction<HitStyle>
+                            {
+                                Target = currentChart.Palette.HitStyles, From = i, To = i - 1
+                            });
+                    }, _enabled: index > 0));
+                    rootItems.Add(new ContextMenuListAction("Move Down", () =>
+                    {
+                        int i = currentChart.Palette.HitStyles.IndexOf(hitStyle);
+                        if (i >= 0 && i < currentChart.Palette.HitStyles.Count - 1)
+                            Chartmaker.main.DoAction(new ChartmakerReorderListAction<HitStyle>
+                            {
+                                Target = currentChart.Palette.HitStyles, From = i, To = i + 1
+                            });
+                    }, _enabled: index >= 0 && index < currentChart.Palette.HitStyles.Count - 1));
+                }
+            }
+
+            ContextMenuHolder.main.OpenRoot(new ContextMenuList(rootItems.ToArray()),
+                (RectTransform)holder.transform, ContextMenuDirection.Cursor);
 
             ContextMenuListItem[] GetItems(object item, HierarchyItemType itemType)
             {
