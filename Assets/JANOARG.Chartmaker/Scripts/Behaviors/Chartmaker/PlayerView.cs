@@ -1017,13 +1017,14 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             return Vector2.Distance(point, a + ab * t);
         }
 
-        static float ComputePickScore(int zOrder, bool visible, bool hasHitObjects, float cameraDistance)
+        static float ComputePickScore(int zOrder, bool visible, bool hasHitObjects, float cameraDistance, bool onJudgeLine)
         {
             float proximity = Mathf.Clamp01(1f - cameraDistance / 250f);
             return zOrder
                    + (visible ? 0.30f : 0f)
                    + (hasHitObjects ? 0.20f : 0f)
-                   + proximity * 0.25f;
+                   + proximity * 0.25f
+                   + (onJudgeLine ? 0.60f : 0f);
         }
 
         static bool PointInTriangle(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
@@ -1104,12 +1105,16 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     {
                         bool visible = Manager.PalleteManager.GetLaneStyle(lane.StyleUuid, lane.StyleIndex) != null;
                         float distance = Vector3.Distance(MainCamera.transform.position, hitCenter);
+                        Vector3 judgeStart = MainCamera.WorldToScreenPoint(laneManager.StartPos);
+                        Vector3 judgeEnd = MainCamera.WorldToScreenPoint(laneManager.EndPos);
+                        bool onJudgeLine = judgeStart.z > 0 && judgeEnd.z > 0 &&
+                            DistanceToSegment(screenPosition, judgeStart, judgeEnd) <= 10f;
                         _LogicalPickCandidates.Add(new LogicalPickCandidate
                         {
                             Lane = lane,
                             ZOrder = zOrder,
                             Order = a,
-                            Score = ComputePickScore(zOrder, visible, lane.Objects.Count > 0, distance)
+                            Score = ComputePickScore(zOrder, visible, lane.Objects.Count > 0, distance, onJudgeLine)
                         });
                     }
                 }
@@ -1133,13 +1138,17 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                         bool visible = Manager.PalleteManager.GetHitStyle(
                             lane.Objects[h].StyleUuid, lane.Objects[h].StyleIndex) != null;
                         float distance = Vector3.Distance(MainCamera.transform.position, hitCenterWorld);
+                        Vector3 judgeStart = MainCamera.WorldToScreenPoint(laneManager.StartPos);
+                        Vector3 judgeEnd = MainCamera.WorldToScreenPoint(laneManager.EndPos);
+                        bool onJudgeLine = judgeStart.z > 0 && judgeEnd.z > 0 &&
+                            DistanceToSegment(screenPosition, judgeStart, judgeEnd) <= 10f;
                         _LogicalPickCandidates.Add(new LogicalPickCandidate
                         {
                             Lane = lane,
                             Hit = lane.Objects[h],
                             ZOrder = zOrder,
                             Order = a * 10000 + h,
-                            Score = ComputePickScore(zOrder, visible, true, distance)
+                            Score = ComputePickScore(zOrder, visible, true, distance, onJudgeLine)
                         });
                     }
                 }
