@@ -43,7 +43,6 @@ namespace JANOARG.Chartmaker.UI.Inspector
             _lastLaneGroup = HightlightedLaneGroup;
         
             var chart = Behaviors.Chartmaker.Chartmaker.main.CurrentChart;
-            string groupName = HightlightedLaneGroup.Name;
             ulong groupUuid = HightlightedLaneGroup.UUID;
         
             int laneCount = 0;
@@ -52,40 +51,36 @@ namespace JANOARG.Chartmaker.UI.Inspector
             // Single pass for lanes
             foreach (var lane in chart.Lanes)
             {
-                if (IsInGroup(lane, groupUuid, groupName))
+                if (IsInGroup(lane, groupUuid))
                     laneCount++;
             }
 
             // Single pass for groups
             foreach (var group in chart.Groups)
             {
-                if (IsInGroup(group, groupUuid, groupName))
+                if (IsInGroup(group, groupUuid))
                     laneGroupCount++;
             }
 
             LaneCount.text = laneCount.ToString();
             LaneGroupCount.text = laneGroupCount.ToString();
-            MaxNestingCount.text = CalculateMaxNestingDepth(groupUuid, groupName, chart).ToString();
-            LaneCountRecursive.text = CalculateRecursiveLaneCount(groupUuid, groupName, chart).ToString();
+            MaxNestingCount.text = CalculateMaxNestingDepth(groupUuid, chart).ToString();
+            LaneCountRecursive.text = CalculateRecursiveLaneCount(groupUuid, chart).ToString();
 
-            HitObjectCountDisplay.UpdateStats(TraverseRecursiveLaneHitObjects(groupUuid, groupName, chart));
+            HitObjectCountDisplay.UpdateStats(TraverseRecursiveLaneHitObjects(groupUuid, chart));
         }
 
-        private static bool IsInGroup(LaneGroup group, ulong groupUuid, string groupName)
+        private static bool IsInGroup(LaneGroup group, ulong groupUuid)
         {
-            return groupUuid != 0
-                ? group.GroupUuid == groupUuid || (group.GroupUuid == 0 && group.Group == groupName)
-                : group.Group == groupName;
+            return groupUuid != 0 && group.GroupUuid == groupUuid;
         }
 
-        private static bool IsInGroup(Lane lane, ulong groupUuid, string groupName)
+        private static bool IsInGroup(Lane lane, ulong groupUuid)
         {
-            return groupUuid != 0
-                ? lane.GroupUuid == groupUuid || (lane.GroupUuid == 0 && lane.Group == groupName)
-                : lane.Group == groupName;
+            return groupUuid != 0 && lane.GroupUuid == groupUuid;
         }
 
-        private static int CalculateMaxNestingDepth(ulong groupUuid, string groupName, Chart chart)
+        private static int CalculateMaxNestingDepth(ulong groupUuid, Chart chart)
         {
             // Find all direct children of this group
             bool hasChildren = false;
@@ -94,11 +89,11 @@ namespace JANOARG.Chartmaker.UI.Inspector
             // Check child groups
             foreach (var laneGroup in chart.Groups)
             {
-                if (!IsInGroup(laneGroup, groupUuid, groupName))
+                if (!IsInGroup(laneGroup, groupUuid))
                     continue;
 
                 hasChildren = true;
-                int childDepth = CalculateMaxNestingDepth(laneGroup.UUID, laneGroup.Name, chart);
+                int childDepth = CalculateMaxNestingDepth(laneGroup.UUID, chart);
                 if (childDepth > maxChildDepth)
                     maxChildDepth = childDepth;
             }
@@ -106,7 +101,7 @@ namespace JANOARG.Chartmaker.UI.Inspector
             // Check child lanes (leaf nodes)
             foreach (var lane in chart.Lanes)
             {
-                if (IsInGroup(lane, groupUuid, groupName))
+                if (IsInGroup(lane, groupUuid))
                     hasChildren = true;
             }
 
@@ -115,30 +110,30 @@ namespace JANOARG.Chartmaker.UI.Inspector
             return hasChildren ? 1 + maxChildDepth : 0;
         }
 
-        private static int CalculateRecursiveLaneCount(ulong groupUuid, string groupName, Chart chart)
+        private static int CalculateRecursiveLaneCount(ulong groupUuid, Chart chart)
         {
             int totalLanes = 0;
 
             // Count direct child lanes
             foreach (var lane in chart.Lanes)
             {
-                if (IsInGroup(lane, groupUuid, groupName))
+                if (IsInGroup(lane, groupUuid))
                     totalLanes++;
             }
 
             // Recursively count lanes in child groups
             foreach (var group in chart.Groups)
-                if (IsInGroup(group, groupUuid, groupName))
-                    totalLanes += CalculateRecursiveLaneCount(group.UUID, group.Name, chart);
+                if (IsInGroup(group, groupUuid))
+                    totalLanes += CalculateRecursiveLaneCount(group.UUID, chart);
 
             return totalLanes;
         }
 
-        private static IEnumerable<HitObject> TraverseRecursiveLaneHitObjects(ulong groupUuid, string groupName, Chart chart)
+        private static IEnumerable<HitObject> TraverseRecursiveLaneHitObjects(ulong groupUuid, Chart chart)
         {
             foreach (var lane in chart.Lanes)
             {
-                if (!IsInGroup(lane, groupUuid, groupName))
+                if (!IsInGroup(lane, groupUuid))
                     continue;
 
                 foreach (var obj in lane.Objects)
@@ -146,8 +141,8 @@ namespace JANOARG.Chartmaker.UI.Inspector
             }
 
             foreach (var group in chart.Groups)
-                if (IsInGroup(group, groupUuid, groupName))
-                    foreach (var obj in TraverseRecursiveLaneHitObjects(group.UUID, group.Name, chart))
+                if (IsInGroup(group, groupUuid))
+                    foreach (var obj in TraverseRecursiveLaneHitObjects(group.UUID, chart))
                         yield return obj;
         }
 

@@ -149,48 +149,24 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
         Transform ResolveLaneParent(LaneManager lane)
         {
-            return TryGetLaneGroupPlayer(lane.Current.GroupUuid, lane.Current.Group, out ChartmakerLaneGroupPlayer player)
+            return TryGetLaneGroupPlayer(lane.Current.GroupUuid, out ChartmakerLaneGroupPlayer player)
                 ? player.transform
                 : Holder;
         }
 
-        bool TryGetLaneGroupPlayer(ulong groupUuid, string groupName, out ChartmakerLaneGroupPlayer player)
+        bool TryGetLaneGroupPlayer(ulong groupUuid, out ChartmakerLaneGroupPlayer player)
         {
             if (groupUuid != 0)
                 return LaneGroupPlayers.TryGetValue(groupUuid, out player);
-
-            if (!string.IsNullOrEmpty(groupName))
-            {
-                foreach (var pair in LaneGroupPlayers)
-                {
-                    if (pair.Value.CurrentGroup != null && pair.Value.CurrentGroup.CurrentGroup.Name == groupName)
-                    {
-                        player = pair.Value;
-                        return true;
-                    }
-                }
-            }
 
             player = null;
             return false;
         }
 
-        bool TryGetGroupManager(ulong groupUuid, string groupName, out LaneGroupManager groupManager)
+        bool TryGetGroupManager(ulong groupUuid, out LaneGroupManager groupManager)
         {
             if (groupUuid != 0)
                 return Manager.Groups.TryGetValue(groupUuid, out groupManager);
-
-            if (!string.IsNullOrEmpty(groupName))
-            {
-                foreach (var pair in Manager.Groups)
-                {
-                    if (pair.Value.CurrentGroup != null && pair.Value.CurrentGroup.Name == groupName)
-                    {
-                        groupManager = pair.Value;
-                        return true;
-                    }
-                }
-            }
 
             groupManager = null;
             return false;
@@ -486,7 +462,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     foreach (var pair in LaneGroupPlayers)
                     {
                         LaneGroup parentGroup = pair.Value.CurrentGroup.CurrentGroup;
-                        Transform desiredParent = TryGetLaneGroupPlayer(parentGroup.GroupUuid, parentGroup.Group, out ChartmakerLaneGroupPlayer parentPlayer)
+                        Transform desiredParent = TryGetLaneGroupPlayer(parentGroup.GroupUuid, out ChartmakerLaneGroupPlayer parentPlayer)
                             ? parentPlayer.transform
                             : Holder;
                         if (pair.Value.transform.parent != desiredParent)
@@ -527,7 +503,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                         #endif
                     }
 
-                    // Lane.Group is a plain string, so a lane's parent can only change on an
+                    // Lane parentage is keyed by GroupUuid, so it can only change on an
                     // edit. The reactivation case is here because a lane culled while the
                     // hierarchy changed never reached this loop to be re-parented.
                     else if (_HierarchyDirty || !LanePlayers[a].gameObject.activeSelf)
@@ -1104,7 +1080,6 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     LaneGroupManager laneGroupManager = null;
                     bool hasGroup = TryGetGroupManager(
                         laneManager.Current.GroupUuid,
-                        laneManager.Current.Group,
                         out laneGroupManager);
 
                     // Start/End move lane-local points, so their basis is the lane frame. Center
