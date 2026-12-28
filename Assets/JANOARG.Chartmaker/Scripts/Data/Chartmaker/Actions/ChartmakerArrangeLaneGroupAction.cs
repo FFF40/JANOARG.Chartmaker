@@ -37,6 +37,9 @@ namespace JANOARG.Chartmaker.Data.Chartmaker.Actions
                 : list.FindIndex(g => g.UUID == adjacentUuid);
 
             list.Insert(index + 1, Target);
+
+            for (int i = 0; i < list.Count; i++)
+                list[i].ZOrder = i;
         }
 
         public void Redo()

@@ -955,6 +955,8 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             
                 case List<Lane> laneList:
                     laneList.Sort((x, y) => x.LaneSteps[0].Offset.CompareTo(y.LaneSteps[0].Offset));
+                    for (int i = 0; i < laneList.Count; i++)
+                        laneList[i].ZOrder = i;
                     break;
             
                 case List<LaneStep> laneStepList:

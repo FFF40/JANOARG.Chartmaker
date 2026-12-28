@@ -38,6 +38,9 @@ namespace JANOARG.Chartmaker.Data.Chartmaker.Actions
 
             list.Insert(index + 1, Target);
             list.Sort((x, y) => x.LaneSteps[0].Offset.CompareTo(y.LaneSteps[0].Offset));
+
+            for (int i = 0; i < list.Count; i++)
+                list[i].ZOrder = i;
         }
 
         public void Redo()
