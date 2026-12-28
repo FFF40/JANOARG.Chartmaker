@@ -33,12 +33,21 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 Destroy(FlickEmblem.gameObject);
         }
 
-        public void UpdateObjects(HitObjectManager hit) 
+        public void UpdateObjects(HitObjectManager hit, int sortingOrder) 
         {
             CurrentHit = hit;
             Uuid = hit.Uuid;
             transform.localPosition = hit.Position;
             transform.localRotation = hit.Rotation;
+
+            if (Renderer.sortingOrder != sortingOrder)
+                Renderer.sortingOrder = sortingOrder;
+            if (SimultaneousIndicator != null && SimultaneousIndicator.sortingOrder != sortingOrder + 1)
+                SimultaneousIndicator.sortingOrder = sortingOrder + 1;
+            if (HoldTail != null && HoldTail.sortingOrder != sortingOrder)
+                HoldTail.sortingOrder = sortingOrder;
+            if (FlickEmblem != null && FlickEmblem.sortingOrder != sortingOrder)
+                FlickEmblem.sortingOrder = sortingOrder;
 
             HitStyleManager style = PlayerView.main.Manager.PalleteManager.GetHitStyle(
                 hit.Current.StyleUuid,
@@ -99,6 +108,8 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     HoldTail = Instantiate(PlayerView.main.HoldMeshSample, transform.parent);
                     _HoldTailFilter = HoldTail.GetComponent<MeshFilter>();
                 }
+                if (HoldTail.sortingOrder != sortingOrder)
+                    HoldTail.sortingOrder = sortingOrder;
 
                 if (!HoldTail.gameObject.activeSelf)
                     HoldTail.gameObject.SetActive(true);

@@ -70,6 +70,15 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             LaneStyleManager style = PlayerView.main.Manager.PalleteManager.GetLaneStyle(
                 lane.Current.StyleUuid,
                 lane.Current.StyleIndex);
+            int drawOrder = PlayerView.main.Manager.GetEffectiveZOrder(lane.Current) * 16;
+            if (Renderer.sortingOrder != drawOrder)
+                Renderer.sortingOrder = drawOrder;
+            if (JudgeLine.sortingOrder != drawOrder + 1)
+            {
+                JudgeLine.sortingOrder = drawOrder + 1;
+                foreach (MeshRenderer end in JudgeEnds)
+                    end.sortingOrder = drawOrder + 1;
+            }
         
             // Kept in a local rather than round-tripped through Collider.enabled: that setter
             // goes through PhysX, and this value is read three times below purely as state.
@@ -143,7 +152,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 if (HitPlayers.Count <= count)
                     HitPlayers.Add(Instantiate(PlayerView.main.HitPlayerSample, Holder));
             
-                HitPlayers[count].UpdateObjects(hitobject);
+                HitPlayers[count].UpdateObjects(hitobject, drawOrder + 2);
                 count++;
             }
         
