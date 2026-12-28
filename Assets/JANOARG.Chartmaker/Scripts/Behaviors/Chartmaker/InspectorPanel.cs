@@ -419,6 +419,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
                                                 Chart currentChart = Chartmaker.main.CurrentChart;
                                                 Metronome beatClock = Chartmaker.main.CurrentSong.Timing;
+                                                PlayerView.main.Manager?.EnsureChartUuids(currentChart);
 
                                                 Dictionary<ulong, float> timeDict = new();
                                                 BackupTimingToDictionary(timeDict, beatClock, currentChart);
@@ -431,50 +432,70 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
                                             void BackupTimingToDictionary(Dictionary<ulong, float> timeDict, Metronome timing, Chart chart)
                                             {
-                                                foreach (Lane lane in chart.Lanes)
+                                                void BackupStoryboard(Storyboardable obj)
                                                 {
-                                                    foreach (LaneStep step in lane.LaneSteps)
-                                                        timeDict[step.UUID] = timing.ToSeconds(step.Offset);
-                                                    foreach (HitObject hitobj in lane.Objects)
-                                                        timeDict[hitobj.UUID] = timing.ToSeconds(hitobj.Offset);
-                                                    foreach (Timestamp ts in lane.Storyboard.Timestamps)
+                                                    foreach (Timestamp ts in obj.Storyboard.Timestamps)
                                                         timeDict[ts.UUID] = timing.ToSeconds(ts.Offset);
                                                 }
+
+                                                foreach (LaneGroup group in chart.Groups)
+                                                    BackupStoryboard(group);
+
+                                                foreach (Lane lane in chart.Lanes)
+                                                {
+                                                    BackupStoryboard(lane);
+                                                    foreach (LaneStep step in lane.LaneSteps)
+                                                    {
+                                                        timeDict[step.UUID] = timing.ToSeconds(step.Offset);
+                                                        BackupStoryboard(step);
+                                                    }
+                                                    foreach (HitObject hitobj in lane.Objects)
+                                                    {
+                                                        timeDict[hitobj.UUID] = timing.ToSeconds(hitobj.Offset);
+                                                        BackupStoryboard(hitobj);
+                                                    }
+                                                }
                                                 foreach (LaneStyle style in chart.Palette.LaneStyles)
-                                                    foreach (Timestamp ts in style.Storyboard.Timestamps)
-                                                        timeDict[ts.UUID] = timing.ToSeconds(ts.Offset);
+                                                    BackupStoryboard(style);
                                                 foreach (HitStyle style in chart.Palette.HitStyles)
-                                                    foreach (Timestamp ts in style.Storyboard.Timestamps)
-                                                        timeDict[ts.UUID] = timing.ToSeconds(ts.Offset);
-                                                foreach (Timestamp ts in chart.Palette.Storyboard.Timestamps)
-                                                    timeDict[ts.UUID] = timing.ToSeconds(ts.Offset);
-                                                foreach (Timestamp ts in chart.Camera.Storyboard.Timestamps)
-                                                    timeDict[ts.UUID] = timing.ToSeconds(ts.Offset);
+                                                    BackupStoryboard(style);
+                                                BackupStoryboard(chart.Palette);
+                                                BackupStoryboard(chart.Camera);
                                             }
 
                                             void RestoreTimingFromDictionary(Dictionary<ulong, float> timeDict, Metronome timing, Chart chart)
                                             {
+                                                void RestoreStoryboard(Storyboardable obj)
+                                                {
+                                                    foreach (Timestamp ts in obj.Storyboard.Timestamps)
+                                                        ts.Offset = (BeatPosition)timing.ToBeat(timeDict[ts.UUID]);
+                                                }
+
                                                 try
                                                 {
+                                                    foreach (LaneGroup group in chart.Groups)
+                                                        RestoreStoryboard(group);
+
                                                     foreach (Lane lane in chart.Lanes)
                                                     {
+                                                        RestoreStoryboard(lane);
                                                         foreach (LaneStep step in lane.LaneSteps)
+                                                        {
                                                             step.Offset = (BeatPosition)timing.ToBeat(timeDict[step.UUID]);
+                                                            RestoreStoryboard(step);
+                                                        }
                                                         foreach (HitObject hitobj in lane.Objects)
+                                                        {
                                                             hitobj.Offset = (BeatPosition)timing.ToBeat(timeDict[hitobj.UUID]);
-                                                        foreach (Timestamp ts in lane.Storyboard.Timestamps)
-                                                            ts.Offset = (BeatPosition)timing.ToBeat(timeDict[ts.UUID]);
+                                                            RestoreStoryboard(hitobj);
+                                                        }
                                                     }
                                                     foreach (LaneStyle style in chart.Palette.LaneStyles)
-                                                        foreach (Timestamp ts in style.Storyboard.Timestamps)
-                                                            ts.Offset = (BeatPosition)timing.ToBeat(timeDict[ts.UUID]);
+                                                        RestoreStoryboard(style);
                                                     foreach (HitStyle style in chart.Palette.HitStyles)
-                                                        foreach (Timestamp ts in style.Storyboard.Timestamps)
-                                                            ts.Offset = (BeatPosition)timing.ToBeat(timeDict[ts.UUID]);
-                                                    foreach (Timestamp ts in chart.Palette.Storyboard.Timestamps)
-                                                        ts.Offset = (BeatPosition)timing.ToBeat(timeDict[ts.UUID]);
-                                                    foreach (Timestamp ts in chart.Camera.Storyboard.Timestamps)
-                                                        ts.Offset = (BeatPosition)timing.ToBeat(timeDict[ts.UUID]);
+                                                        RestoreStoryboard(style);
+                                                    RestoreStoryboard(chart.Palette);
+                                                    RestoreStoryboard(chart.Camera);
                                                 }
                                                 catch (KeyNotFoundException e)
                                                 {
