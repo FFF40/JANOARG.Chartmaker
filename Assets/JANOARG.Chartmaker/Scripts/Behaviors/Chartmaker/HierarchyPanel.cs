@@ -791,26 +791,30 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                    || (item.Target.Type is HierarchyItemType.LaneGroup && (before.Target.Type is HierarchyItemType.World or HierarchyItemType.LaneGroup));
         }
 
-        bool IsLaneGroupDraggingIntoSelf(LaneGroup dragging, string target)
+        bool IsLaneGroupDraggingIntoSelf(LaneGroup dragging, string targetName, ulong targetUuid)
         {
-            if (dragging.Name == target) return true;
-            ulong targetUuid = dragging.GroupUuid;
-            while (targetUuid != 0 || !string.IsNullOrEmpty(target))
+            List<LaneGroup> groups = Chartmaker.main.CurrentChart.Groups;
+            LaneGroup current = targetUuid != 0 ? groups.Find(g => g.UUID == targetUuid) : null;
+            if (current == null && !string.IsNullOrEmpty(targetName))
+                current = groups.Find(g => g.Name == targetName);
+
+            int guard = groups.Count + 1;
+            while (current != null && guard-- > 0)
             {
-                if (!PlayerView.main.Manager.Groups.TryGetValue(targetUuid, out var groupManager))
-                {
-                    // Fallback: find by name
-                    var found = PlayerView.main.Manager.Groups.Values.FirstOrDefault(g => g.CurrentGroup.Name == target);
-                    if (found == null) break;
-                    groupManager = found;
-                }
-                LaneGroup group = groupManager.CurrentGroup;
-                if (group.UUID == dragging.UUID) return true;
-                if (group.GroupUuid == dragging.GroupUuid) return false;
-                targetUuid = group.GroupUuid;
-                target = group.Group;
+                bool sameGroup = dragging.UUID != 0
+                    ? current.UUID == dragging.UUID
+                    : current.Name == dragging.Name;
+                if (sameGroup) return true;
+
+                if (current.GroupUuid != 0)
+                    current = groups.Find(g => g.UUID == current.GroupUuid);
+                else if (!string.IsNullOrEmpty(current.Group))
+                    current = groups.Find(g => g.Name == current.Group);
+                else
+                    current = null;
             }
-            return false;
+
+            return guard <= 0;
         }
 
         IChartmakerAction GetDragAction(HierarchyItemHolder item)
@@ -863,7 +867,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
                     if (item1.Target.Target is LaneGroup group1)
                     {
-                        if (IsLaneGroupDraggingIntoSelf(group, group1.Group)) return null;
+                        if (IsLaneGroupDraggingIntoSelf(group, group1.Name, group1.UUID)) return null;
                         return rearrangeGroupAction(list[^1], group1.Name, group1.UUID);
                     }
                 }
@@ -911,7 +915,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     int index = list.IndexOf(group);
 
                     ChartmakerArrangeLaneGroupAction rearrangeGroupAction(LaneGroup adjacent, string parent, ulong parentUuid) => 
-                        IsLaneGroupDraggingIntoSelf(group, parent) ? null : new () {
+                        IsLaneGroupDraggingIntoSelf(group, parent, parentUuid) ? null : new () {
                             Target = group,
                             BeforeAdjacent = index > 0 ? list[index - 1] : null,
                             BeforeAdjacentUuid = index > 0 ? list[index - 1].UUID : 0,
