@@ -143,6 +143,19 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
         }
         readonly List<ulong> _GroupRemovalScratch = new();
 
+        struct LogicalPickCandidate
+        {
+            public Lane      Lane;
+            public HitObject Hit;
+            public int       ZOrder;
+            public int       Order;
+        }
+
+        readonly List<LogicalPickCandidate> _LogicalPickCandidates = new();
+        Vector2 _LogicalPickScreenPosition;
+        int     _LogicalPickCycleIndex;
+        bool    _LogicalPickHitMode;
+
         // Which players exist and what they parent to only changes when the chart is edited,
         // so it is derived on the same signal as the lane windows and the storyboard clones.
         bool _HierarchyDirty = true;
@@ -994,6 +1007,145 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
         #region Pointer Events
         
+        static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float lengthSq = ab.sqrMagnitude;
+            if (lengthSq <= 1e-6f) return Vector2.Distance(point, a);
+            float t = Mathf.Clamp01(Vector2.Dot(point - a, ab) / lengthSq);
+            return Vector2.Distance(point, a + ab * t);
+        }
+
+        static bool PointInTriangle(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
+        {
+            float d1 = (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y);
+            float d2 = (p.x - c.x) * (b.y - c.y) - (b.x - c.x) * (p.y - c.y);
+            float d3 = (p.x - a.x) * (c.y - a.y) - (c.x - a.x) * (p.y - a.y);
+            bool hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+            bool hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+            return !(hasNeg && hasPos);
+        }
+
+        bool TryLogicalPick(Vector2 screenPosition, out bool picked)
+        {
+            picked = false;
+            if (Manager == null || Chartmaker.main.CurrentChart == null) return false;
+
+            bool laneMode = TimelinePanel.main.CurrentMode == TimelineMode.Lanes
+                            || Input.GetKey(KeyCode.LeftShift)
+                            || Input.GetKey(KeyCode.RightShift);
+            bool hitMode = !laneMode && TimelinePanel.main.CurrentMode == TimelineMode.HitObjects;
+            if (!laneMode && !hitMode) return false;
+
+            if (_LogicalPickCandidates.Count > 0 &&
+                _LogicalPickHitMode == hitMode &&
+                Vector2.Distance(screenPosition, _LogicalPickScreenPosition) <= 2f)
+            {
+                _LogicalPickCycleIndex++;
+                if (_LogicalPickCycleIndex >= _LogicalPickCandidates.Count)
+                    _LogicalPickCycleIndex = 0;
+                ApplyLogicalPick(_LogicalPickCandidates[_LogicalPickCycleIndex]);
+                picked = true;
+                return true;
+            }
+
+            _LogicalPickCandidates.Clear();
+            _LogicalPickScreenPosition = screenPosition;
+            _LogicalPickCycleIndex = 0;
+            _LogicalPickHitMode = hitMode;
+
+            for (int a = 0; a < Manager.Lanes.Count && a < Chartmaker.main.CurrentChart.Lanes.Count; a++)
+            {
+                LaneManager laneManager = Manager.Lanes[a];
+                if (!laneManager.IsActive) continue;
+
+                Lane lane = Chartmaker.main.CurrentChart.Lanes[a];
+                int zOrder = Manager.GetEffectiveZOrder(lane);
+
+                if (laneMode)
+                {
+                    Mesh mesh = laneManager.CurrentMesh;
+                    if (mesh == null || mesh.vertexCount < 3 || a >= LanePlayers.Count) continue;
+
+                    Vector3[] vertices = mesh.vertices;
+                    int[] triangles = mesh.triangles;
+                    Matrix4x4 matrix = LanePlayers[a].Filter.transform.localToWorldMatrix;
+
+                    bool hit = false;
+                    for (int t = 0; t < triangles.Length; t += 3)
+                    {
+                        Vector3 w0 = matrix.MultiplyPoint3x4(vertices[triangles[t]]);
+                        Vector3 w1 = matrix.MultiplyPoint3x4(vertices[triangles[t + 1]]);
+                        Vector3 w2 = matrix.MultiplyPoint3x4(vertices[triangles[t + 2]]);
+                        Vector3 s0 = MainCamera.WorldToScreenPoint(w0);
+                        Vector3 s1 = MainCamera.WorldToScreenPoint(w1);
+                        Vector3 s2 = MainCamera.WorldToScreenPoint(w2);
+                        if (s0.z <= 0 || s1.z <= 0 || s2.z <= 0) continue;
+                        if (PointInTriangle(screenPosition, s0, s1, s2))
+                        {
+                            hit = true;
+                            break;
+                        }
+                    }
+
+                    if (hit)
+                        _LogicalPickCandidates.Add(new LogicalPickCandidate
+                        {
+                            Lane = lane, ZOrder = zOrder, Order = a
+                        });
+                }
+                else
+                {
+                    for (int h = 0; h < laneManager.Objects.Count && h < lane.Objects.Count; h++)
+                    {
+                        HitObjectManager hitManager = laneManager.Objects[h];
+                        if (hitManager.TimeEnd < CurrentTime) continue;
+
+                        Vector3 localStart = hitManager.StartPos + laneManager.CurrentDistance * Vector3.back;
+                        Vector3 localEnd = hitManager.EndPos + laneManager.CurrentDistance * Vector3.back;
+                        Vector3 worldStart = laneManager.FinalRotation * localStart + laneManager.FinalPosition;
+                        Vector3 worldEnd = laneManager.FinalRotation * localEnd + laneManager.FinalPosition;
+                        Vector3 screenStart = MainCamera.WorldToScreenPoint(worldStart);
+                        Vector3 screenEnd = MainCamera.WorldToScreenPoint(worldEnd);
+                        if (screenStart.z <= 0 || screenEnd.z <= 0) continue;
+                        if (DistanceToSegment(screenPosition, screenStart, screenEnd) > 16f) continue;
+
+                        _LogicalPickCandidates.Add(new LogicalPickCandidate
+                        {
+                            Lane = lane, Hit = lane.Objects[h], ZOrder = zOrder, Order = a * 10000 + h
+                        });
+                    }
+                }
+            }
+
+            if (_LogicalPickCandidates.Count == 0)
+                return false;
+
+            _LogicalPickCandidates.Sort((x, y) =>
+            {
+                int z = y.ZOrder.CompareTo(x.ZOrder);
+                return z != 0 ? z : y.Order.CompareTo(x.Order);
+            });
+
+            ApplyLogicalPick(_LogicalPickCandidates[0]);
+            picked = true;
+            return true;
+        }
+
+        void ApplyLogicalPick(LogicalPickCandidate candidate)
+        {
+            if (candidate.Hit != null)
+            {
+                if (InspectorPanel.main.CurrentHierarchyObject != candidate.Lane)
+                    InspectorPanel.main.SetObject(candidate.Lane);
+                InspectorPanel.main.SetObject(candidate.Hit);
+            }
+            else
+            {
+                InspectorPanel.main.SetObject(candidate.Lane);
+            }
+        }
+
         public void OnPointerDown(PointerEventData eventData)
         {
             if (isAnimating) return;
@@ -1020,6 +1172,10 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             {
                 if (HierarchyPanel.main.CurrentMode == HierarchyMode.Chart)
                 {
+                    if (eventData.button == PointerEventData.InputButton.Left &&
+                        TryLogicalPick(eventData.position, out bool picked) && picked)
+                        return;
+
                     Ray ray = MainCamera.ScreenPointToRay(eventData.position);
                     RaycastHit[] raycastHits = Physics.RaycastAll(ray, 1000, -1, QueryTriggerInteraction.Collide);
                     Array.Sort(raycastHits, (x, y) => x.distance.CompareTo(y.distance));
