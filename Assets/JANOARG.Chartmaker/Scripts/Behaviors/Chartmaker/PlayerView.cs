@@ -149,7 +149,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             public HitObject Hit;
             public ulong     ZOrder;
             public int       Order;
-            public float     Score;
+            public double    Score;
         }
 
         readonly List<LogicalPickCandidate> _LogicalPickCandidates = new();
@@ -1053,16 +1053,16 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             return Vector2.Distance(point, a + ab * t);
         }
 
-        static float ComputePickScore(ulong zOrder, bool visible, bool hasHitObjects, float cameraDistance, float judgeLineDistance)
+        static double ComputePickScore(ulong zOrder, bool visible, bool hasHitObjects, float cameraDistance, float judgeLineDistance)
         {
             float proximity = Mathf.Clamp01(1f - cameraDistance / 250f);
             float judgeLineBonus = visible && judgeLineDistance <= 10f
                 ? 10f + (10f - judgeLineDistance)
                 : 0f;
-            return (float)zOrder
-                   + (visible ? 0.30f : -0.50f)
-                   + (hasHitObjects ? 0.20f : 0f)
-                   + proximity * 0.25f
+            return (double)zOrder
+                   + (visible ? 0.30 : -0.50)
+                   + (hasHitObjects ? 0.20 : 0.0)
+                   + proximity * 0.25
                    + judgeLineBonus;
         }
 
