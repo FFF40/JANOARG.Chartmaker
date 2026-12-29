@@ -897,6 +897,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             {
                 ResortByZOrder();
                 HierarchyPanel.main.UpdateHierarchy();
+                WarnDuplicateZOrders();
             }
             if (field == "StyleUuid" || field == "StyleIndex")
                 SyncStyleIndices();
@@ -946,6 +947,16 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     if (hit.StyleIndex < 0) hit.StyleUuid = 0;
                 }
             }
+        }
+
+        void WarnDuplicateZOrders()
+        {
+            if (CurrentChart == null) return;
+
+            foreach (var dup in CurrentChart.Groups.GroupBy(g => g.ZOrder).Where(g => g.Count() > 1))
+                UnityEngine.Debug.LogWarning($"Duplicate LaneGroup Z-Order {dup.Key} is used by {dup.Count()} groups.");
+            foreach (var dup in CurrentChart.Lanes.GroupBy(l => l.ZOrder).Where(g => g.Count() > 1))
+                UnityEngine.Debug.LogWarning($"Duplicate Lane Z-Order {dup.Key} is used by {dup.Count()} lanes.");
         }
 
         public void ResortByZOrder()
