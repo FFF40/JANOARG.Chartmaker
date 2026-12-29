@@ -147,7 +147,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
         {
             public Lane      Lane;
             public HitObject Hit;
-            public int       ZOrder;
+            public ulong     ZOrder;
             public int       Order;
             public float     Score;
         }
@@ -499,7 +499,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 // never depends on driver tie-breaking when effective ZOrders collide.
                 if (_LaneDrawRanks.Length < Manager.Lanes.Count)
                     _LaneDrawRanks = new int[Manager.Lanes.Count];
-                List<(int ZOrder, int Index)> drawOrder = new(Manager.Lanes.Count);
+                List<(ulong ZOrder, int Index)> drawOrder = new(Manager.Lanes.Count);
                 for (int a = 0; a < Manager.Lanes.Count; a++)
                 {
                     LaneManager laneManager = Manager.Lanes[a];
@@ -1053,13 +1053,13 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             return Vector2.Distance(point, a + ab * t);
         }
 
-        static float ComputePickScore(int zOrder, bool visible, bool hasHitObjects, float cameraDistance, float judgeLineDistance)
+        static float ComputePickScore(ulong zOrder, bool visible, bool hasHitObjects, float cameraDistance, float judgeLineDistance)
         {
             float proximity = Mathf.Clamp01(1f - cameraDistance / 250f);
             float judgeLineBonus = visible && judgeLineDistance <= 10f
                 ? 10f + (10f - judgeLineDistance)
                 : 0f;
-            return zOrder
+            return (float)zOrder
                    + (visible ? 0.30f : -0.50f)
                    + (hasHitObjects ? 0.20f : 0f)
                    + proximity * 0.25f
@@ -1110,7 +1110,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 if (!laneManager.IsActive) continue;
 
                 Lane lane = Chartmaker.main.CurrentChart.Lanes[a];
-                int zOrder = Manager.GetEffectiveZOrder(lane);
+                ulong zOrder = Manager.GetEffectiveZOrder(lane);
 
                 if (laneMode)
                 {

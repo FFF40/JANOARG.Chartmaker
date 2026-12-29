@@ -40,7 +40,7 @@ namespace JANOARG.Chartmaker.Data.Chartmaker.Actions
             list.Sort((x, y) => x.LaneSteps[0].Offset.CompareTo(y.LaneSteps[0].Offset));
 
             for (int i = 0; i < list.Count; i++)
-                list[i].ZOrder = i;
+                list[i].ZOrder = (uint)i;
         }
 
         public void Redo()

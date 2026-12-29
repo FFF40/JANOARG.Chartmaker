@@ -980,7 +980,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 case List<Lane> laneList:
                     laneList.Sort((x, y) => x.LaneSteps[0].Offset.CompareTo(y.LaneSteps[0].Offset));
                     for (int i = 0; i < laneList.Count; i++)
-                        laneList[i].ZOrder = i;
+                        laneList[i].ZOrder = (uint)i;
                     break;
             
                 case List<LaneStep> laneStepList:
@@ -1028,6 +1028,8 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
         public void AddItem(object obj)
         {
+            EnsureAddedZOrder(obj);
+
             ChartmakerAddAction action = new ChartmakerAddAction 
             {
                 Target = GetListTarget(obj),
@@ -1038,6 +1040,35 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             InspectorPanel.main.SetObject(obj, false);
         }
     
+        void EnsureAddedZOrder(object obj)
+        {
+            if (CurrentChart == null) return;
+
+            if (obj is IList list)
+            {
+                foreach (object item in list)
+                    EnsureAddedZOrder(item);
+                return;
+            }
+
+            if (obj is Lane lane && lane.ZOrder == Chart.UnassignedZOrder)
+            {
+                uint next = 0;
+                foreach (Lane other in CurrentChart.Lanes)
+                    if (other.ZOrder != Chart.UnassignedZOrder && other.ZOrder >= next && other.ZOrder < uint.MaxValue - 1)
+                        next = other.ZOrder + 1;
+                lane.ZOrder = next;
+            }
+            else if (obj is LaneGroup group && group.ZOrder == Chart.UnassignedZOrder)
+            {
+                uint next = 0;
+                foreach (LaneGroup other in CurrentChart.Groups)
+                    if (other.ZOrder != Chart.UnassignedZOrder && other.ZOrder >= next && other.ZOrder < uint.MaxValue - 1)
+                        next = other.ZOrder + 1;
+                group.ZOrder = next;
+            }
+        }
+
         public void AddItem(object obj, float startingOffset)
         {
             IList list = obj is IList listObject 
