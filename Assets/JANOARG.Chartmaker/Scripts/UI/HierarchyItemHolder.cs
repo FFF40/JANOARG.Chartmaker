@@ -92,6 +92,8 @@ namespace JANOARG.Chartmaker.UI
                 
                     var action = new ChartmakerGroupRenameAction() 
                     {
+                        Target = group,
+                        TargetUuid = group.UUID,
                         From = group.Name,
                         To = InspectorPanel.main.GetNewGroupName(NameField.text.Trim(), group),
                     };

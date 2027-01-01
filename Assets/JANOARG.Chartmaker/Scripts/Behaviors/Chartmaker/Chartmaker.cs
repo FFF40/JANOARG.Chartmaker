@@ -781,6 +781,8 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
         public void OnHistoryDo()
         {
+            ResortByZOrder();
+            SyncStyleIndices();
             InspectorPanel.main.UpdateForm();
             TimelinePanel.main.UpdateItems();
             TimelinePanel.main.SetDensityGraphDirty();
@@ -859,7 +861,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     {
                         string newName = InspectorPanel.main.GetNewGroupName(group.Name, group);
                         if (newName != group.Name)
-                            renames.Add(new ChartmakerGroupRenameAction { From = group.Name, To = newName });
+                            renames.Add(new ChartmakerGroupRenameAction { Target = group, TargetUuid = group.UUID, From = group.Name, To = newName });
                         break;
                     }
                     case LaneStyle laneStyle:
@@ -891,6 +893,14 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
             if (field == "Offset")
                 SortList(GetListTarget(target));
+            if (field == "ZOrder")
+            {
+                ResortByZOrder();
+                HierarchyPanel.main.UpdateHierarchy();
+                WarnDuplicateZOrders();
+            }
+            if (field == "StyleUuid" || field == "StyleIndex")
+                SyncStyleIndices();
             if (target is Timestamp)
                 ((Storyboardable)InspectorPanel.main.CurrentObject).Storyboard.InvalidateCache();
         
@@ -918,6 +928,50 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             _           => throw new ArgumentException("No list target found for " + obj.GetType()),
         };
 
+        public void SyncStyleIndices()
+        {
+            if (CurrentChart == null) return;
+
+            foreach (Lane lane in CurrentChart.Lanes)
+            {
+                if (lane.StyleUuid == 0 && lane.StyleIndex >= 0 && lane.StyleIndex < CurrentChart.Palette.LaneStyles.Count)
+                    lane.StyleUuid = CurrentChart.Palette.LaneStyles[lane.StyleIndex].UUID;
+                lane.StyleIndex = CurrentChart.Palette.LaneStyles.FindIndex(s => s.UUID == lane.StyleUuid);
+                if (lane.StyleIndex < 0) lane.StyleUuid = 0;
+
+                foreach (HitObject hit in lane.Objects)
+                {
+                    if (hit.StyleUuid == 0 && hit.StyleIndex >= 0 && hit.StyleIndex < CurrentChart.Palette.HitStyles.Count)
+                        hit.StyleUuid = CurrentChart.Palette.HitStyles[hit.StyleIndex].UUID;
+                    hit.StyleIndex = CurrentChart.Palette.HitStyles.FindIndex(s => s.UUID == hit.StyleUuid);
+                    if (hit.StyleIndex < 0) hit.StyleUuid = 0;
+                }
+            }
+        }
+
+        void WarnDuplicateZOrders()
+        {
+            if (CurrentChart == null) return;
+
+            foreach (var dup in CurrentChart.Groups.GroupBy(g => g.ZOrder).Where(g => g.Count() > 1))
+                UnityEngine.Debug.LogWarning($"Duplicate LaneGroup Z-Order {dup.Key} is used by {dup.Count()} groups.");
+            foreach (var dup in CurrentChart.Lanes.GroupBy(l => l.ZOrder).Where(g => g.Count() > 1))
+                UnityEngine.Debug.LogWarning($"Duplicate Lane Z-Order {dup.Key} is used by {dup.Count()} lanes.");
+        }
+
+        public void ResortByZOrder()
+        {
+            if (CurrentChart == null) return;
+
+            List<LaneGroup> groups = CurrentChart.Groups.OrderBy(x => x.ZOrder).ToList();
+            CurrentChart.Groups.Clear();
+            CurrentChart.Groups.AddRange(groups);
+
+            List<Lane> lanes = CurrentChart.Lanes.OrderBy(x => x.ZOrder).ToList();
+            CurrentChart.Lanes.Clear();
+            CurrentChart.Lanes.AddRange(lanes);
+        }
+
         public static void SortList(IList list)
         {
             switch (list)
@@ -936,6 +990,8 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             
                 case List<Lane> laneList:
                     laneList.Sort((x, y) => x.LaneSteps[0].Offset.CompareTo(y.LaneSteps[0].Offset));
+                    for (int i = 0; i < laneList.Count; i++)
+                        laneList[i].ZOrder = (uint)i;
                     break;
             
                 case List<LaneStep> laneStepList:
@@ -983,6 +1039,8 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
         public void AddItem(object obj)
         {
+            EnsureAddedZOrder(obj);
+
             ChartmakerAddAction action = new ChartmakerAddAction 
             {
                 Target = GetListTarget(obj),
@@ -993,6 +1051,35 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             InspectorPanel.main.SetObject(obj, false);
         }
     
+        void EnsureAddedZOrder(object obj)
+        {
+            if (CurrentChart == null) return;
+
+            if (obj is IList list)
+            {
+                foreach (object item in list)
+                    EnsureAddedZOrder(item);
+                return;
+            }
+
+            if (obj is Lane lane && lane.ZOrder == Chart.UnassignedZOrder)
+            {
+                uint next = 0;
+                foreach (Lane other in CurrentChart.Lanes)
+                    if (other.ZOrder != Chart.UnassignedZOrder && other.ZOrder >= next && other.ZOrder < uint.MaxValue - 1)
+                        next = other.ZOrder + 1;
+                lane.ZOrder = next;
+            }
+            else if (obj is LaneGroup group && group.ZOrder == Chart.UnassignedZOrder)
+            {
+                uint next = 0;
+                foreach (LaneGroup other in CurrentChart.Groups)
+                    if (other.ZOrder != Chart.UnassignedZOrder && other.ZOrder >= next && other.ZOrder < uint.MaxValue - 1)
+                        next = other.ZOrder + 1;
+                group.ZOrder = next;
+            }
+        }
+
         public void AddItem(object obj, float startingOffset)
         {
             IList list = obj is IList listObject 

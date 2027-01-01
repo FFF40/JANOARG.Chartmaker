@@ -5,8 +5,10 @@ namespace JANOARG.Chartmaker.Data.Chartmaker.Actions
 {
     public class ChartmakerGroupRenameAction: IChartmakerAction
     {
-        public string From;
-        public string To;
+        public string    From;
+        public string    To;
+        public LaneGroup Target;
+        public ulong     TargetUuid;
 
         public string GetName()
         {
@@ -16,17 +18,23 @@ namespace JANOARG.Chartmaker.Data.Chartmaker.Actions
         public void Do(string from, string to) 
         {
             Chart target = Behaviors.Chartmaker.Chartmaker.main.CurrentChart;
+            LaneGroup renamed = Target ?? target.Groups.Find(g => g.UUID == TargetUuid);
+            if (renamed == null) return;
+
+            renamed.Name = to;
+            ulong renamedUuid = renamed.UUID;
+
             foreach (LaneGroup group in target.Groups)
             {
-                if (group.Name == from) 
-                    group.Name = to;
-            
-                if (group.Group == from)
+                if (group == renamed) continue;
+                if (renamedUuid != 0 && group.GroupUuid == renamedUuid)
                     group.Group = to;
             }
-        
-            foreach (Lane lane in target.Lanes)
-                if (lane.Group == from) lane.Group = to;
+
+            if (renamedUuid != 0)
+                foreach (Lane lane in target.Lanes)
+                    if (lane.GroupUuid == renamedUuid)
+                        lane.Group = to;
         }
 
 

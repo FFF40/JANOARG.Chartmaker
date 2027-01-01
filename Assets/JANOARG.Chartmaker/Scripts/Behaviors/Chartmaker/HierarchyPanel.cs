@@ -242,23 +242,22 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
                         GroupItems = newGroupItems;
 
-                        // Resolve parent hierarchy using first-match by name, same as client.
+                        // Resolve parent hierarchy using UUID.
                         for (int gi = 0; gi < chart.Groups.Count; gi++)
                         {
                             LaneGroup data = chart.Groups[gi];
-                            if (!string.IsNullOrEmpty(data.Group))
+                            int parentIdx = data.GroupUuid != 0
+                                ? chart.Groups.FindIndex(g => g.UUID == data.GroupUuid)
+                                : -1;
+                            if (parentIdx >= 0)
                             {
-                                int parentIdx = chart.Groups.FindIndex(g => g.Name == data.Group);
-                                if (parentIdx >= 0)
-                                {
-                                    GroupItems[parentIdx].Children.Add(GroupItems[gi]);
-                                    continue;
-                                }
+                                GroupItems[parentIdx].Children.Add(GroupItems[gi]);
+                                continue;
                             }
                             worldItem.Children.Add(GroupItems[gi]);
                         }
 
-                        // Add lanes — first-match by group name, same as client.
+                        // Add lanes — resolve by UUID.
                         foreach (Lane lane in chart.Lanes)
                         {
                             HierarchyItem item = new () {
@@ -268,7 +267,9 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                                 Target = lane,
                             };
 
-                            int groupIdx = string.IsNullOrEmpty(lane.Group) ? -1 : chart.Groups.FindIndex(g => g.Name == lane.Group);
+                            int groupIdx = lane.GroupUuid != 0
+                                ? chart.Groups.FindIndex(g => g.UUID == lane.GroupUuid)
+                                : -1;
                             if (groupIdx >= 0)
                                 GroupItems[groupIdx].Children.Add(item);
                             else
@@ -417,7 +418,9 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 
                 case LaneGroup group:
                 {
-                    Lane[] lanes = Chartmaker.main.CurrentChart.Lanes.FindAll(qLane => qLane.Group == group.Name).ToArray();
+                    ulong groupUuid = group.UUID;
+                    Lane[] lanes = Chartmaker.main.CurrentChart.Lanes.FindAll(
+                        qLane => groupUuid != 0 && qLane.GroupUuid == groupUuid).ToArray();
                     float lowestSec = float.MaxValue;
                     Lane candidateLane = null;
                 
@@ -514,7 +517,9 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 : new ContextMenuListAction("New", () => {}, _enabled: false);
             
             InspectorPanel.main.SetObject(item.Target);
-            ContextMenuHolder.main.OpenRoot(new ContextMenuList(
+            Chart currentChart = Chartmaker.main.CurrentChart;
+            List<ContextMenuListItem> rootItems = new()
+            {
                 addHierarchyList,
                 new ContextMenuListSeparator(),
                 new ContextMenuListAction("Cut", Chartmaker.main.Cut, KeyOf("ED:Cut"), 
@@ -531,7 +536,60 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 new ContextMenuListSeparator(),
                 new ContextMenuListAction("Expand Recursively", () => {ExpandRecursively(item); UpdateHolders(); },
                     _enabled: item.Children.Count > 0)
-            ), (RectTransform)holder.transform, ContextMenuDirection.Cursor);
+            };
+
+            if (currentChart != null)
+            {
+                if (item.Target is LaneStyle laneStyle)
+                {
+                    int index = currentChart.Palette.LaneStyles.IndexOf(laneStyle);
+                    rootItems.Add(new ContextMenuListSeparator());
+                    rootItems.Add(new ContextMenuListAction("Move Up", () =>
+                    {
+                        int i = currentChart.Palette.LaneStyles.IndexOf(laneStyle);
+                        if (i > 0)
+                            Chartmaker.main.DoAction(new ChartmakerReorderListAction<LaneStyle>
+                            {
+                                Target = currentChart.Palette.LaneStyles, From = i, To = i - 1
+                            });
+                    }, _enabled: index > 0));
+                    rootItems.Add(new ContextMenuListAction("Move Down", () =>
+                    {
+                        int i = currentChart.Palette.LaneStyles.IndexOf(laneStyle);
+                        if (i >= 0 && i < currentChart.Palette.LaneStyles.Count - 1)
+                            Chartmaker.main.DoAction(new ChartmakerReorderListAction<LaneStyle>
+                            {
+                                Target = currentChart.Palette.LaneStyles, From = i, To = i + 1
+                            });
+                    }, _enabled: index >= 0 && index < currentChart.Palette.LaneStyles.Count - 1));
+                }
+                else if (item.Target is HitStyle hitStyle)
+                {
+                    int index = currentChart.Palette.HitStyles.IndexOf(hitStyle);
+                    rootItems.Add(new ContextMenuListSeparator());
+                    rootItems.Add(new ContextMenuListAction("Move Up", () =>
+                    {
+                        int i = currentChart.Palette.HitStyles.IndexOf(hitStyle);
+                        if (i > 0)
+                            Chartmaker.main.DoAction(new ChartmakerReorderListAction<HitStyle>
+                            {
+                                Target = currentChart.Palette.HitStyles, From = i, To = i - 1
+                            });
+                    }, _enabled: index > 0));
+                    rootItems.Add(new ContextMenuListAction("Move Down", () =>
+                    {
+                        int i = currentChart.Palette.HitStyles.IndexOf(hitStyle);
+                        if (i >= 0 && i < currentChart.Palette.HitStyles.Count - 1)
+                            Chartmaker.main.DoAction(new ChartmakerReorderListAction<HitStyle>
+                            {
+                                Target = currentChart.Palette.HitStyles, From = i, To = i + 1
+                            });
+                    }, _enabled: index >= 0 && index < currentChart.Palette.HitStyles.Count - 1));
+                }
+            }
+
+            ContextMenuHolder.main.OpenRoot(new ContextMenuList(rootItems.ToArray()),
+                (RectTransform)holder.transform, ContextMenuDirection.Cursor);
 
             ContextMenuListItem[] GetItems(object item, HierarchyItemType itemType)
             {
@@ -604,17 +662,18 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                         {
                             new ContextMenuListAction("Lane", () =>
                             {
-                                string group = InspectorPanel.main.CurrentObject switch
+                                (string group, ulong groupUuid) = InspectorPanel.main.CurrentObject switch
                                 {
-                                    Lane laneCurrentObject => laneCurrentObject.Group,
-                                    LaneGroup laneGroupCurrentObject => laneGroupCurrentObject.Name,
-                                    _ => ""
+                                    Lane laneCurrentObject => (laneCurrentObject.Group, laneCurrentObject.GroupUuid),
+                                    LaneGroup laneGroupCurrentObject => (laneGroupCurrentObject.Name, laneGroupCurrentObject.UUID),
+                                    _ => ("", 0UL)
                                 };
 
                                 Lane lane = new Lane
                                 {
                                     Position = new(0, -4, 0),
                                     Group = group,
+                                    GroupUuid = groupUuid,
                                 };
 
                                 lane.LaneSteps.Add(new LaneStep
@@ -635,15 +694,16 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                             }),
                             new ContextMenuListAction("Lane Group", () =>
                             {
-                                string parent = InspectorPanel.main.CurrentObject switch
+                                (string parent, ulong parentUuid) = InspectorPanel.main.CurrentObject switch
                                 {
-                                    Lane laneCurrentObject => laneCurrentObject.Group,
-                                    LaneGroup laneGroupCurrentObject => laneGroupCurrentObject.Name,
-                                    _ => ""
+                                    Lane laneCurrentObject => (laneCurrentObject.Group, laneCurrentObject.GroupUuid),
+                                    LaneGroup laneGroupCurrentObject => (laneGroupCurrentObject.Group, laneGroupCurrentObject.GroupUuid),
+                                    _ => ("", 0UL)
                                 };
 
                                 LaneGroup group = new LaneGroup {
                                     Group = parent,
+                                    GroupUuid = parentUuid,
                                     Name = InspectorPanel.main.GetNewGroupName("Group 1"),
                                 };
                                 Chartmaker.main.AddItem(group);
@@ -784,17 +844,22 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                    || (item.Target.Type is HierarchyItemType.LaneGroup && (before.Target.Type is HierarchyItemType.World or HierarchyItemType.LaneGroup));
         }
 
-        bool IsLaneGroupDraggingIntoSelf(LaneGroup dragging, string target)
+        bool IsLaneGroupDraggingIntoSelf(LaneGroup dragging, ulong targetUuid)
         {
-            if (dragging.Name == target) return true;
-            while (!String.IsNullOrEmpty(target))
+            List<LaneGroup> groups = Chartmaker.main.CurrentChart.Groups;
+            LaneGroup current = targetUuid != 0 ? groups.Find(g => g.UUID == targetUuid) : null;
+
+            int guard = groups.Count + 1;
+            while (current != null && guard-- > 0)
             {
-                LaneGroup group = PlayerView.main.Manager.Groups[target].CurrentGroup;
-                if (group.Group == dragging.Name) return true;
-                if (group.Group == dragging.Group) return false;
-                target = group.Group;
+                if (current.UUID == dragging.UUID) return true;
+
+                current = current.GroupUuid != 0
+                    ? groups.Find(g => g.UUID == current.GroupUuid)
+                    : null;
             }
-            return false;
+
+            return guard <= 0;
         }
 
         IChartmakerAction GetDragAction(HierarchyItemHolder item)
@@ -810,17 +875,21 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     List<Lane> list = Chartmaker.main.CurrentChart.Lanes;
                     int index = list.IndexOf(lane);
 
-                    ChartmakerArrangeLaneAction rearrangeLaneAction(Lane adjacent, string group) => new () {
+                    ChartmakerArrangeLaneAction rearrangeLaneAction(Lane adjacent, string group, ulong groupUuid) => new () {
                         Target = lane,
                         BeforeAdjacent = index > 0 ? list[index - 1] : null,
+                        BeforeAdjacentUuid = index > 0 ? list[index - 1].UUID : 0,
                         BeforeGroup = lane.Group,
+                        BeforeGroupUuid = lane.GroupUuid,
                         AfterAdjacent = adjacent,
-                        AfterGroup = group
+                        AfterAdjacentUuid = adjacent?.UUID ?? 0,
+                        AfterGroup = group,
+                        AfterGroupUuid = groupUuid
                     };
 
                     if (item1.Target.Target is LaneGroup group1)
                     {
-                        return rearrangeLaneAction(list[^1], group1.Name);
+                        return rearrangeLaneAction(list[^1], group1.Name, group1.UUID);
                     }
                 }
                 else if (item.Target.Target is LaneGroup group) 
@@ -828,19 +897,23 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     List<LaneGroup> list = Chartmaker.main.CurrentChart.Groups;
                     int index = list.IndexOf(group);
 
-                    ChartmakerArrangeLaneGroupAction rearrangeGroupAction(LaneGroup adjacent, string parent) => new () {
+                    ChartmakerArrangeLaneGroupAction rearrangeGroupAction(LaneGroup adjacent, string parent, ulong parentUuid) => new () {
                         Target = group,
                         BeforeAdjacent = index > 0 ? list[index - 1] : null,
+                        BeforeAdjacentUuid = index > 0 ? list[index - 1].UUID : 0,
                         BeforeGroup = group.Group,
+                        BeforeGroupUuid = group.GroupUuid,
                         AfterAdjacent = adjacent,
-                        AfterGroup = parent
+                        AfterAdjacentUuid = adjacent?.UUID ?? 0,
+                        AfterGroup = parent,
+                        AfterGroupUuid = parentUuid
                     };
 
 
                     if (item1.Target.Target is LaneGroup group1)
                     {
-                        if (IsLaneGroupDraggingIntoSelf(group, group1.Group)) return null;
-                        return rearrangeGroupAction(list[^1], group1.Name);
+                        if (IsLaneGroupDraggingIntoSelf(group, group1.UUID)) return null;
+                        return rearrangeGroupAction(list[^1], group1.Name, group1.UUID);
                     }
                 }
             }
@@ -853,28 +926,32 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     List<Lane> list = Chartmaker.main.CurrentChart.Lanes;
                     int index = list.IndexOf(lane);
 
-                    ChartmakerArrangeLaneAction rearrangeLaneAction(Lane adjacent, string group) => new () {
+                    ChartmakerArrangeLaneAction rearrangeLaneAction(Lane adjacent, string group, ulong groupUuid) => new () {
                         Target = lane,
                         BeforeAdjacent = index > 0 ? list[index - 1] : null,
+                        BeforeAdjacentUuid = index > 0 ? list[index - 1].UUID : 0,
                         BeforeGroup = lane.Group,
+                        BeforeGroupUuid = lane.GroupUuid,
                         AfterAdjacent = adjacent,
-                        AfterGroup = group
+                        AfterAdjacentUuid = adjacent?.UUID ?? 0,
+                        AfterGroup = group,
+                        AfterGroupUuid = groupUuid
                     };
 
                     if (item1.Target.Type == HierarchyItemType.World)
                     {
-                        return rearrangeLaneAction(list[^1], "");
+                        return rearrangeLaneAction(list[^1], "", 0);
                     }
                     if (item1.Target.Target is Lane lane1)
                     {
-                        return rearrangeLaneAction(lane1, lane1.Group);
+                        return rearrangeLaneAction(lane1, lane1.Group, lane1.GroupUuid);
                     }
                     if (item1.Target.Target is LaneGroup group1)
                     {
                         if (item1.Target.Children.Count > 0 && item1.Target.Expanded)
-                            return rearrangeLaneAction(null, group1.Name);
+                            return rearrangeLaneAction(null, group1.Name, group1.UUID);
                         else 
-                            return rearrangeLaneAction(null, group1.Group);
+                            return rearrangeLaneAction(null, group1.Group, group1.GroupUuid);
                     }
                 }
                 else if (item.Target.Target is LaneGroup group) 
@@ -882,26 +959,30 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     List<LaneGroup> list = Chartmaker.main.CurrentChart.Groups;
                     int index = list.IndexOf(group);
 
-                    ChartmakerArrangeLaneGroupAction rearrangeGroupAction(LaneGroup adjacent, string parent) => 
-                        IsLaneGroupDraggingIntoSelf(group, parent) ? null : new () {
+                    ChartmakerArrangeLaneGroupAction rearrangeGroupAction(LaneGroup adjacent, string parent, ulong parentUuid) => 
+                        IsLaneGroupDraggingIntoSelf(group, parentUuid) ? null : new () {
                             Target = group,
                             BeforeAdjacent = index > 0 ? list[index - 1] : null,
+                            BeforeAdjacentUuid = index > 0 ? list[index - 1].UUID : 0,
                             BeforeGroup = group.Group,
+                            BeforeGroupUuid = group.GroupUuid,
                             AfterAdjacent = adjacent,
-                            AfterGroup = parent
+                            AfterAdjacentUuid = adjacent?.UUID ?? 0,
+                            AfterGroup = parent,
+                            AfterGroupUuid = parentUuid
                         };
 
 
                     if (item1.Target.Type == HierarchyItemType.World)
                     {
-                        return rearrangeGroupAction(list[^1], "");
+                        return rearrangeGroupAction(list[^1], "", 0);
                     }
                     if (item1.Target.Target is LaneGroup group1)
                     {
                         if (item1.Target.Children.Count > 0 && item1.Target.Expanded)
-                            return rearrangeGroupAction(null, group1.Name);
+                            return rearrangeGroupAction(null, group1.Name, group1.UUID);
                         else 
-                            return rearrangeGroupAction(group1, group1.Group);
+                            return rearrangeGroupAction(group1, group1.Group, group1.GroupUuid);
                     }
                 }
             }

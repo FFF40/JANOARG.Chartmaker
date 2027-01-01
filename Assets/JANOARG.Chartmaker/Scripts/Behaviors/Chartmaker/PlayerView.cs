@@ -60,7 +60,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
         public Transform Holder;
         public ChartmakerLaneGroupPlayer LaneGroupPlayerSample;
         public ChartmakerLanePlayer LanePlayerSample;
-        public Dictionary<string, ChartmakerLaneGroupPlayer> LaneGroupPlayers { get; private set; } = new();
+        public Dictionary<ulong, ChartmakerLaneGroupPlayer> LaneGroupPlayers { get; private set; } = new();
         public List<ChartmakerLanePlayer> LanePlayers { get; private set; } = new();
         public ChartmakerHitPlayer HitPlayerSample;
         public MeshRenderer        HoldMeshSample;
@@ -110,14 +110,11 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
         public bool IsMaximised
         {
-            get
-            {
-                return
-                    HierarchyPanel.main.IsCollapsed
-                    && InspectorPanel.main.IsCollapsed
-                    && TimelinePanel.main.TimelineHeight <= 0
-                ;
-            }
+            get =>
+                HierarchyPanel.main.IsCollapsed
+                && InspectorPanel.main.IsCollapsed
+                && TimelinePanel.main.TimelineHeight <= 0;
+
             set
             {
                 if (value)
@@ -144,8 +141,25 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 }
             }
         }
+        readonly List<ulong> _GroupRemovalScratch = new();
 
-        readonly List<string> _GroupRemovalScratch = new();
+        struct LogicalPickCandidate
+        {
+            public Lane      Lane;
+            public HitObject Hit;
+            public ulong     ZOrder;
+            public int       Order;
+            public double    Score;
+        }
+
+        readonly List<LogicalPickCandidate> _LogicalPickCandidates = new();
+        readonly Dictionary<ulong, float> _LaneRaycastBoost = new();
+        readonly Dictionary<ulong, float> _HitRaycastBoost = new();
+        readonly RaycastHit[] _RaycastScratch = new RaycastHit[64];
+        int[] _LaneDrawRanks = Array.Empty<int>();
+        Vector2 _LogicalPickScreenPosition;
+        int     _LogicalPickCycleIndex;
+        bool    _LogicalPickHitMode;
 
         // Which players exist and what they parent to only changes when the chart is edited,
         // so it is derived on the same signal as the lane windows and the storyboard clones.
@@ -153,12 +167,27 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
         Transform ResolveLaneParent(LaneManager lane)
         {
-            string groupName = lane.Current.Group;
-
-            return !string.IsNullOrEmpty(groupName)
-                   && LaneGroupPlayers.TryGetValue(groupName, out ChartmakerLaneGroupPlayer player)
+            return TryGetLaneGroupPlayer(lane.Current.GroupUuid, out ChartmakerLaneGroupPlayer player)
                 ? player.transform
                 : Holder;
+        }
+
+        bool TryGetLaneGroupPlayer(ulong groupUuid, out ChartmakerLaneGroupPlayer player)
+        {
+            if (groupUuid != 0)
+                return LaneGroupPlayers.TryGetValue(groupUuid, out player);
+
+            player = null;
+            return false;
+        }
+
+        bool TryGetGroupManager(ulong groupUuid, out LaneGroupManager groupManager)
+        {
+            if (groupUuid != 0)
+                return Manager.Groups.TryGetValue(groupUuid, out groupManager);
+
+            groupManager = null;
+            return false;
         }
 
         static readonly ProfilerMarker sr_GroupPlayers = new("PlayerView: Group Players");
@@ -428,14 +457,14 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
                     foreach (var pair in Manager.Groups)
                     {
-                        string groupName = pair.Key;
-                        if (!LaneGroupPlayers.TryGetValue(groupName, out ChartmakerLaneGroupPlayer groupPlayer))
+                        ulong groupUuid = pair.Key;
+                        if (!LaneGroupPlayers.TryGetValue(groupUuid, out ChartmakerLaneGroupPlayer groupPlayer))
                         {
                             groupPlayer = Instantiate(LaneGroupPlayerSample, Holder);
                             #if UNITY_EDITOR
-                            groupPlayer.gameObject.name = $"Lane Group ({groupName})";
+                            groupPlayer.gameObject.name = $"Lane Group ({pair.Value.CurrentGroup.Name})";
                             #endif
-                            LaneGroupPlayers[groupName] = groupPlayer;
+                            LaneGroupPlayers[groupUuid] = groupPlayer;
                         }
                         groupPlayer.CurrentGroup = pair.Value;
                     }
@@ -445,13 +474,13 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     var toRemove = _GroupRemovalScratch;
                     foreach (var pair in LaneGroupPlayers)
                         if (pair.Value.CurrentGroup == null) { Destroy(pair.Value.gameObject); toRemove.Add(pair.Key); }
-                    foreach (string key in toRemove) LaneGroupPlayers.Remove(key);
+                    foreach (ulong key in toRemove) LaneGroupPlayers.Remove(key);
 
                     // Pass 2: resolve GO parent hierarchy BEFORE applying any local transforms.
                     foreach (var pair in LaneGroupPlayers)
                     {
-                        string parentGroupName = pair.Value.CurrentGroup.CurrentGroup.Group;
-                        Transform desiredParent = !string.IsNullOrEmpty(parentGroupName) && LaneGroupPlayers.TryGetValue(parentGroupName, out ChartmakerLaneGroupPlayer parentPlayer)
+                        LaneGroup parentGroup = pair.Value.CurrentGroup.CurrentGroup;
+                        Transform desiredParent = TryGetLaneGroupPlayer(parentGroup.GroupUuid, out ChartmakerLaneGroupPlayer parentPlayer)
                             ? parentPlayer.transform
                             : Holder;
                         if (pair.Value.transform.parent != desiredParent)
@@ -465,6 +494,26 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
                 sr_GroupPlayers.End();
                 sr_LanePlayers.Begin();
+
+                // Give every active lane a unique compact draw order so transparent sorting
+                // never depends on driver tie-breaking when effective ZOrders collide.
+                if (_LaneDrawRanks.Length < Manager.Lanes.Count)
+                    _LaneDrawRanks = new int[Manager.Lanes.Count];
+                List<(ulong ZOrder, int Index)> drawOrder = new(Manager.Lanes.Count);
+                for (int a = 0; a < Manager.Lanes.Count; a++)
+                {
+                    LaneManager laneManager = Manager.Lanes[a];
+                    if (!laneManager.IsActive) continue;
+                    Lane chartLane = Chartmaker.main.CurrentChart.Lanes[a];
+                    drawOrder.Add((Manager.GetEffectiveZOrder(chartLane), a));
+                }
+                drawOrder.Sort((x, y) =>
+                {
+                    int cmp = x.ZOrder.CompareTo(y.ZOrder);
+                    return cmp != 0 ? cmp : x.Index.CompareTo(y.Index);
+                });
+                for (int rank = 0; rank < drawOrder.Count; rank++)
+                    _LaneDrawRanks[drawOrder[rank].Index] = rank;
 
                 // Update lane players, parenting each under its group player (or Holder if ungrouped).
                 for (int a = 0; a < Manager.Lanes.Count; a++)
@@ -492,7 +541,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                         #endif
                     }
 
-                    // Lane.Group is a plain string, so a lane's parent can only change on an
+                    // Lane parentage is keyed by GroupUuid, so it can only change on an
                     // edit. The reactivation case is here because a lane culled while the
                     // hierarchy changed never reached this loop to be re-parented.
                     else if (_HierarchyDirty || !LanePlayers[a].gameObject.activeSelf)
@@ -506,7 +555,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     if (!LanePlayers[a].gameObject.activeSelf)
                         LanePlayers[a].gameObject.SetActive(true);
 
-                    LanePlayers[a].UpdateObjects(laneManager);
+                    LanePlayers[a].UpdateObjects(laneManager, _LaneDrawRanks[a]);
                 }
 
                 while (LanePlayers.Count > Manager.Lanes.Count)
@@ -983,6 +1032,253 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
         #region Pointer Events
         
+        static bool IsOnScreen(Vector3 point)
+        {
+            return point.z > 0 &&
+                   point.x >= 0 && point.x <= Screen.width &&
+                   point.y >= 0 && point.y <= Screen.height;
+        }
+
+        static bool IsGizmoOnScreen(Vector3 a, Vector3 b)
+        {
+            return IsOnScreen(a) || IsOnScreen(b) || IsOnScreen((a + b) * 0.5f);
+        }
+
+        static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float lengthSq = ab.sqrMagnitude;
+            if (lengthSq <= 1e-6f) return Vector2.Distance(point, a);
+            float t = Mathf.Clamp01(Vector2.Dot(point - a, ab) / lengthSq);
+            return Vector2.Distance(point, a + ab * t);
+        }
+
+        static double ComputePickScore(ulong zOrder, bool visible, bool hasHitObjects, float cameraDistance, float judgeLineDistance)
+        {
+            float proximity = Mathf.Clamp01(1f - cameraDistance / 250f);
+            float judgeLineBonus = visible && judgeLineDistance <= 10f
+                ? 10f + (10f - judgeLineDistance)
+                : 0f;
+            return (double)zOrder
+                   + (visible ? 0.30 : -0.50)
+                   + (hasHitObjects ? 0.20 : 0.0)
+                   + proximity * 0.25
+                   + judgeLineBonus;
+        }
+
+        static bool PointInTriangle(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
+        {
+            float d1 = (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y);
+            float d2 = (p.x - c.x) * (b.y - c.y) - (b.x - c.x) * (p.y - c.y);
+            float d3 = (p.x - a.x) * (c.y - a.y) - (c.x - a.x) * (p.y - a.y);
+            bool hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+            bool hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+            return !(hasNeg && hasPos);
+        }
+
+        bool TryLogicalPick(Vector2 screenPosition, out bool picked)
+        {
+            picked = false;
+            if (Manager == null || Chartmaker.main.CurrentChart == null) return false;
+
+            bool laneMode = TimelinePanel.main.CurrentMode == TimelineMode.Lanes
+                            || Input.GetKey(KeyCode.LeftShift)
+                            || Input.GetKey(KeyCode.RightShift);
+            bool hitMode = !laneMode && TimelinePanel.main.CurrentMode == TimelineMode.HitObjects;
+            if (!laneMode && !hitMode) return false;
+
+            if (_LogicalPickCandidates.Count > 0 &&
+                _LogicalPickHitMode == hitMode &&
+                Vector2.Distance(screenPosition, _LogicalPickScreenPosition) <= 2f)
+            {
+                _LogicalPickCycleIndex++;
+                if (_LogicalPickCycleIndex >= _LogicalPickCandidates.Count)
+                    _LogicalPickCycleIndex = 0;
+                ApplyLogicalPick(_LogicalPickCandidates[_LogicalPickCycleIndex]);
+                picked = true;
+                return true;
+            }
+
+            _LogicalPickCandidates.Clear();
+            _LogicalPickScreenPosition = screenPosition;
+            _LogicalPickCycleIndex = 0;
+            _LogicalPickHitMode = hitMode;
+
+            for (int a = 0; a < Manager.Lanes.Count && a < Chartmaker.main.CurrentChart.Lanes.Count; a++)
+            {
+                LaneManager laneManager = Manager.Lanes[a];
+                if (!laneManager.IsActive) continue;
+
+                Lane lane = Chartmaker.main.CurrentChart.Lanes[a];
+                ulong zOrder = Manager.GetEffectiveZOrder(lane);
+
+                if (laneMode)
+                {
+                    Mesh mesh = laneManager.CurrentMesh;
+                    if (mesh == null || mesh.vertexCount < 3 || a >= LanePlayers.Count) continue;
+
+                    // Cheap reject: lane screen bounds must contain the cursor.
+                    Vector3 boundCenter = MainCamera.WorldToScreenPoint(laneManager.FinalPosition);
+                    if (boundCenter.z <= 0) continue;
+
+                    Vector3 judgeStart = MainCamera.WorldToScreenPoint(laneManager.StartPos);
+                    Vector3 judgeEnd = MainCamera.WorldToScreenPoint(laneManager.EndPos);
+                    if (!IsGizmoOnScreen(judgeStart, judgeEnd)) continue;
+
+                    Vector3[] vertices = mesh.vertices;
+                    int[] triangles = mesh.triangles;
+                    Matrix4x4 matrix = LanePlayers[a].Filter.transform.localToWorldMatrix;
+
+                    bool hit = false;
+                    Vector3 hitCenter = laneManager.FinalPosition;
+                    for (int t = 0; t < triangles.Length; t += 3)
+                    {
+                        Vector3 w0 = matrix.MultiplyPoint3x4(vertices[triangles[t]]);
+                        Vector3 w1 = matrix.MultiplyPoint3x4(vertices[triangles[t + 1]]);
+                        Vector3 w2 = matrix.MultiplyPoint3x4(vertices[triangles[t + 2]]);
+                        Vector3 s0 = MainCamera.WorldToScreenPoint(w0);
+                        Vector3 s1 = MainCamera.WorldToScreenPoint(w1);
+                        Vector3 s2 = MainCamera.WorldToScreenPoint(w2);
+                        if (s0.z <= 0 || s1.z <= 0 || s2.z <= 0) continue;
+                        if (PointInTriangle(screenPosition, s0, s1, s2))
+                        {
+                            hit = true;
+                            hitCenter = (w0 + w1 + w2) / 3f;
+                            break;
+                        }
+                    }
+
+                    if (hit)
+                    {
+                        bool visible = LanePlayers[a].Renderer.enabled;
+                        float distance = Vector3.Distance(MainCamera.transform.position, hitCenter);
+                        float judgeDistance = DistanceToSegment(screenPosition, judgeStart, judgeEnd);
+                        _LogicalPickCandidates.Add(new LogicalPickCandidate
+                        {
+                            Lane = lane,
+                            ZOrder = zOrder,
+                            Order = a,
+                            Score = ComputePickScore(zOrder, visible, lane.Objects.Count > 0, distance, judgeDistance)
+                        });
+                    }
+                }
+                else
+                {
+                    Vector3 judgeStart = MainCamera.WorldToScreenPoint(laneManager.StartPos);
+                    Vector3 judgeEnd = MainCamera.WorldToScreenPoint(laneManager.EndPos);
+                    float judgeDistance = judgeStart.z > 0 && judgeEnd.z > 0
+                        ? DistanceToSegment(screenPosition, judgeStart, judgeEnd)
+                        : float.PositiveInfinity;
+
+                    for (int h = 0; h < laneManager.Objects.Count && h < lane.Objects.Count; h++)
+                    {
+                        HitObjectManager hitManager = laneManager.Objects[h];
+                        if (hitManager.TimeEnd < CurrentTime) continue;
+
+                        Vector3 localStart = hitManager.StartPos + laneManager.CurrentDistance * Vector3.back;
+                        Vector3 localEnd = hitManager.EndPos + laneManager.CurrentDistance * Vector3.back;
+                        Vector3 worldStart = laneManager.FinalRotation * localStart + laneManager.FinalPosition;
+                        Vector3 worldEnd = laneManager.FinalRotation * localEnd + laneManager.FinalPosition;
+                        Vector3 screenStart = MainCamera.WorldToScreenPoint(worldStart);
+                        Vector3 screenEnd = MainCamera.WorldToScreenPoint(worldEnd);
+                        if (screenStart.z <= 0 || screenEnd.z <= 0) continue;
+                        if (DistanceToSegment(screenPosition, screenStart, screenEnd) > 16f) continue;
+
+                        if (!IsGizmoOnScreen(screenStart, screenEnd)) continue;
+                        Vector3 hitCenterWorld = (worldStart + worldEnd) * 0.5f;
+                        bool visible = laneManager.IsActive && Manager.PalleteManager.GetHitStyle(
+                            lane.Objects[h].StyleUuid, lane.Objects[h].StyleIndex) != null;
+                        float distance = Vector3.Distance(MainCamera.transform.position, hitCenterWorld);
+                        _LogicalPickCandidates.Add(new LogicalPickCandidate
+                        {
+                            Lane = lane,
+                            Hit = lane.Objects[h],
+                            ZOrder = zOrder,
+                            Order = a * 10000 + h,
+                            Score = ComputePickScore(zOrder, visible, true, distance, judgeDistance)
+                        });
+                    }
+                }
+            }
+
+            if (_LogicalPickCandidates.Count == 0)
+                return false;
+
+            // Give collider-visible candidates priority, strongest for the nearest raycast hit.
+            _LaneRaycastBoost.Clear();
+            _HitRaycastBoost.Clear();
+            Ray ray = MainCamera.ScreenPointToRay(screenPosition);
+            int hitCount = Physics.RaycastNonAlloc(ray, _RaycastScratch, 1000, -1, QueryTriggerInteraction.Collide);
+
+            Array.Sort(_RaycastScratch, 0, hitCount, Comparer<RaycastHit>.Create((x, y) =>
+            {
+                float sx = Vector2.Distance(screenPosition, MainCamera.WorldToScreenPoint(x.point));
+                float sy = Vector2.Distance(screenPosition, MainCamera.WorldToScreenPoint(y.point));
+                int cmp = sx.CompareTo(sy);
+                return cmp != 0 ? cmp : x.distance.CompareTo(y.distance);
+            }));
+
+            for (int i = 0; i < hitCount; i++)
+            {
+                float cursorDistance = Vector2.Distance(
+                    screenPosition,
+                    MainCamera.WorldToScreenPoint(_RaycastScratch[i].point));
+                float proximity = Mathf.Clamp01(1f - cursorDistance / 64f);
+                float boost = 1000f + proximity * 100f - i * 10f;
+                RaycastHit raycastHit = _RaycastScratch[i];
+
+                ChartmakerHitPlayer hitPlayer = raycastHit.collider.GetComponentInParent<ChartmakerHitPlayer>();
+                if (hitPlayer?.CurrentHit?.Original != null)
+                {
+                    ulong uuid = hitPlayer.CurrentHit.Original.UUID;
+                    if (!_HitRaycastBoost.TryGetValue(uuid, out float old) || old < boost)
+                        _HitRaycastBoost[uuid] = boost;
+                }
+
+                ChartmakerLanePlayer lanePlayer = raycastHit.collider.GetComponentInParent<ChartmakerLanePlayer>();
+                if (lanePlayer?.CurrentLane?.Original != null)
+                {
+                    ulong uuid = lanePlayer.CurrentLane.Original.UUID;
+                    if (!_LaneRaycastBoost.TryGetValue(uuid, out float old) || old < boost)
+                        _LaneRaycastBoost[uuid] = boost;
+                }
+            }
+
+            for (int i = 0; i < _LogicalPickCandidates.Count; i++)
+            {
+                LogicalPickCandidate candidate = _LogicalPickCandidates[i];
+                if (candidate.Hit != null && _HitRaycastBoost.TryGetValue(candidate.Hit.UUID, out float hitBoost))
+                    candidate.Score += hitBoost;
+                if (_LaneRaycastBoost.TryGetValue(candidate.Lane.UUID, out float laneBoost))
+                    candidate.Score += laneBoost;
+                _LogicalPickCandidates[i] = candidate;
+            }
+
+            _LogicalPickCandidates.Sort((x, y) =>
+            {
+                int score = y.Score.CompareTo(x.Score);
+                return score != 0 ? score : y.Order.CompareTo(x.Order);
+            });
+
+            ApplyLogicalPick(_LogicalPickCandidates[0]);
+            picked = true;
+            return true;
+        }
+
+        void ApplyLogicalPick(LogicalPickCandidate candidate)
+        {
+            if (candidate.Hit != null)
+            {
+                if (InspectorPanel.main.CurrentHierarchyObject != candidate.Lane)
+                    InspectorPanel.main.SetObject(candidate.Lane);
+                InspectorPanel.main.SetObject(candidate.Hit);
+            }
+            else
+            {
+                InspectorPanel.main.SetObject(candidate.Lane);
+            }
+        }
+
         public void OnPointerDown(PointerEventData eventData)
         {
             if (isAnimating) return;
@@ -1009,6 +1305,10 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             {
                 if (HierarchyPanel.main.CurrentMode == HierarchyMode.Chart)
                 {
+                    if (eventData.button == PointerEventData.InputButton.Left &&
+                        TryLogicalPick(eventData.position, out bool picked) && picked)
+                        return;
+
                     Ray ray = MainCamera.ScreenPointToRay(eventData.position);
                     RaycastHit[] raycastHits = Physics.RaycastAll(ray, 1000, -1, QueryTriggerInteraction.Collide);
                     Array.Sort(raycastHits, (x, y) => x.distance.CompareTo(y.distance));
@@ -1067,8 +1367,9 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     if (index < 0) return;
                     LaneManager laneManager = Manager.Lanes[index];
                     LaneGroupManager laneGroupManager = null;
-                    bool hasGroup = !string.IsNullOrEmpty(laneManager.Current.Group) 
-                                    && Manager.Groups.TryGetValue(laneManager.Current.Group, out laneGroupManager);
+                    bool hasGroup = TryGetGroupManager(
+                        laneManager.Current.GroupUuid,
+                        out laneGroupManager);
 
                     // Start/End move lane-local points, so their basis is the lane frame. Center
                     // moves the lane's Position, which is measured in the parent group's frame

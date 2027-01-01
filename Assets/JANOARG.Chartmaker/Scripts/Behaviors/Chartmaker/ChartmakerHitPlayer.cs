@@ -1,5 +1,6 @@
 using JANOARG.Shared.Data.ChartInfo;
 using JANOARG.Chartmaker.Utils;
+using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Serialization;
 
@@ -21,6 +22,9 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
         public Transform HitObjectPosition;
 
+        [SerializeField] [ReadOnly]
+        private ulong Uuid;
+
         public void OnDestroy()
         {
             if (HoldTail)
@@ -29,18 +33,29 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 Destroy(FlickEmblem.gameObject);
         }
 
-        public void UpdateObjects(HitObjectManager hit) 
+        public void UpdateObjects(HitObjectManager hit, int sortingOrder) 
         {
             CurrentHit = hit;
+            Uuid = hit.Uuid;
             transform.localPosition = hit.Position;
             transform.localRotation = hit.Rotation;
 
-            var styles = PlayerView.main.Manager.PalleteManager.HitStyles;
-            int index = hit.Current.StyleIndex;
-            bool visible = index >= 0 && index < styles.Count;
+            if (Renderer.sortingOrder != sortingOrder)
+                Renderer.sortingOrder = sortingOrder;
+            if (SimultaneousIndicator != null && SimultaneousIndicator.sortingOrder != sortingOrder + 1)
+                SimultaneousIndicator.sortingOrder = sortingOrder + 1;
+            if (HoldTail != null && HoldTail.sortingOrder != sortingOrder)
+                HoldTail.sortingOrder = sortingOrder;
+            if (FlickEmblem != null && FlickEmblem.sortingOrder != sortingOrder)
+                FlickEmblem.sortingOrder = sortingOrder;
+
+            HitStyleManager style = PlayerView.main.Manager.PalleteManager.GetHitStyle(
+                hit.Current.StyleUuid,
+                hit.Current.StyleIndex);
+            bool visible = style != null;
 
             Material material = null, mainMaterial, highlightMaterial = null;
-            mainMaterial = visible ? styles[index].NormalMaterial : null;
+            mainMaterial = visible ? style.NormalMaterial : null;
 
             switch (hit.Current.Type)
             {
@@ -52,9 +67,9 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     IndicatorRenderers[1].transform.localPosition = -IndicatorRenderers[0].transform.localPosition;
             
                     material = visible 
-                        ? styles[index].NormalMaterial : null;
+                        ? style.NormalMaterial : null;
                     highlightMaterial = visible 
-                        ? styles[index].NormalHighlightGlowMaterial : null;
+                        ? style.NormalHighlightGlowMaterial : null;
                 
                     break;
             
@@ -67,9 +82,9 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     IndicatorRenderers[1].transform.localPosition = -IndicatorRenderers[0].transform.localPosition;
                 
                     material = visible 
-                        ? styles[index].CatchMaterial : null;
+                        ? style.CatchMaterial : null;
                     highlightMaterial = visible 
-                        ? styles[index].CatchHighlightGlowMaterial : null;
+                        ? style.CatchHighlightGlowMaterial : null;
                 
                     break;
             }
@@ -93,11 +108,13 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                     HoldTail = Instantiate(PlayerView.main.HoldMeshSample, transform.parent);
                     _HoldTailFilter = HoldTail.GetComponent<MeshFilter>();
                 }
+                if (HoldTail.sortingOrder != sortingOrder)
+                    HoldTail.sortingOrder = sortingOrder;
 
                 if (!HoldTail.gameObject.activeSelf)
                     HoldTail.gameObject.SetActive(true);
 
-                HoldTail.sharedMaterial = styles[index].HoldTailMaterial;
+                HoldTail.sharedMaterial = style.HoldTailMaterial;
                 _HoldTailFilter.sharedMesh = hit.HoldMesh;
             }
             else if (HoldTail && HoldTail.gameObject.activeSelf)

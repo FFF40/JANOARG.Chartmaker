@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using JANOARG.Shared.Data.ChartInfo;
 using JANOARG.Chartmaker.Utils;
+using Unity.Collections;
 using Unity.Profiling;
 using UnityEngine;
 
@@ -8,6 +9,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 {
     public class ChartmakerLanePlayer : MonoBehaviour
     {
+        
         public LaneManager    CurrentLane;
         public Transform      Holder;
         public MeshRenderer   Renderer;
@@ -15,6 +17,9 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
         public MeshCollider   Collider;
         public MeshRenderer   JudgeLine;
         public MeshRenderer[] JudgeEnds;
+
+        [SerializeField][ReadOnly]
+        private ulong Uuid;
 
         public List<ChartmakerHitPlayer> HitPlayers { get; private set; } = new();
 
@@ -35,11 +40,12 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
         static readonly ProfilerMarker sr_LaneState  = new("LanePlayer: Lane State");
         static readonly ProfilerMarker sr_HitPlayers = new("LanePlayer: Hit Players");
 
-        public void UpdateObjects(LaneManager lane)
+        public void UpdateObjects(LaneManager lane, int drawRank)
         {
             sr_LaneState.Begin();
 
             CurrentLane = lane;
+            Uuid = lane.Uuid;
         
             // Use the lane's own Position/Rotation, not FinalPosition/FinalRotation.
             // The group's transform is now applied by the parent ChartmakerLaneGroupPlayer GO.
@@ -61,14 +67,23 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 Holder.localPosition = Vector3.back * _LastDistance;
             }
         
-            List<LaneStyleManager> styles = PlayerView.main.Manager.PalleteManager.LaneStyles;
-        
-            int index = lane.Current.StyleIndex;
+            LaneStyleManager style = PlayerView.main.Manager.PalleteManager.GetLaneStyle(
+                lane.Current.StyleUuid,
+                lane.Current.StyleIndex);
+            int drawOrder = drawRank * 16;
+            if (Renderer.sortingOrder != drawOrder)
+                Renderer.sortingOrder = drawOrder;
+            if (JudgeLine.sortingOrder != drawOrder + 1)
+            {
+                JudgeLine.sortingOrder = drawOrder + 1;
+                foreach (MeshRenderer end in JudgeEnds)
+                    end.sortingOrder = drawOrder + 1;
+            }
         
             // Kept in a local rather than round-tripped through Collider.enabled: that setter
             // goes through PhysX, and this value is read three times below purely as state.
             bool inRange = lane.Steps.Count >= 2 && PlayerView.main.CurrentTime < lane.Steps[^1].Offset;
-            bool visible = inRange && index >= 0 && index < styles.Count;
+            bool visible = inRange && style != null;
 
             if (Collider.enabled != inRange)
                 Collider.enabled = inRange;
@@ -76,7 +91,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
             if (Renderer.enabled != visible)
                 Renderer.enabled = visible;
 
-            Material laneMaterial = visible ? styles[index].LaneMaterial : null;
+            Material laneMaterial = visible ? style.LaneMaterial : null;
 
             if (Renderer.sharedMaterial != laneMaterial)
                 Renderer.sharedMaterial = laneMaterial;
@@ -100,7 +115,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
 
             if (judgeVisible)
             {
-                Material judgeMaterial = styles[index].JudgeMaterial;
+                Material judgeMaterial = style.JudgeMaterial;
 
                 if (JudgeLine.sharedMaterial != judgeMaterial)
                     JudgeLine.sharedMaterial = JudgeEnds[0].sharedMaterial =
@@ -137,7 +152,7 @@ namespace JANOARG.Chartmaker.Behaviors.Chartmaker
                 if (HitPlayers.Count <= count)
                     HitPlayers.Add(Instantiate(PlayerView.main.HitPlayerSample, Holder));
             
-                HitPlayers[count].UpdateObjects(hitobject);
+                HitPlayers[count].UpdateObjects(hitobject, drawOrder + 2);
                 count++;
             }
         
